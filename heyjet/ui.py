@@ -227,6 +227,9 @@ class Ui:
         return getattr(self, "_main_shown", False)
 
     def open_main(self) -> None:
+        fg = win32.foreground_hwnd()
+        if fg and fg not in (self._hwnd(), u.FindWindowW(None, "heyjet")):
+            self._prev_foreground = fg  # where focus returns when the window is closed
         self._main_shown = True
         self.main.show()
         self.main.restore()
@@ -249,7 +252,12 @@ class Ui:
         if self.quitting:
             return True
         self._main_shown = False
-        threading.Thread(target=self.main.hide, daemon=True).start()
+
+        def hide():
+            self.main.hide()
+            time.sleep(0.15)
+            self._give_focus_back()  # Windows would otherwise activate the off-screen pill
+        threading.Thread(target=hide, daemon=True).start()
         return False  # keep running in the tray
 
     def push_main(self, event: str, data) -> None:
