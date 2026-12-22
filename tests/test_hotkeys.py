@@ -82,3 +82,31 @@ def test_real_hook_sees_physical_style_keys_and_ignores_our_own():
         assert got == [("down", "dictate"), ("up", "dictate")]
     finally:
         hk.stop()
+
+
+def test_stale_hold_is_released_when_auto_repeat_stops():
+    # A held key auto-repeats; key-ups sent to elevated windows or the lock screen never reach
+    # a low-level hook. Swallowed keys don't update GetAsyncKeyState, so silence is the signal.
+    ks = KeyState({"dictate": "f9"})
+    ks.event(F9, True, now=0.0)
+    assert ks.release_stale(now=0.45, first_repeat=0.5, gap=0.35) == []  # waiting for first repeat
+    ks.event(F9, True, now=0.5)                                          # repeats begin
+    ks.event(F9, True, now=0.53)
+    assert ks.release_stale(now=0.8, first_repeat=0.5, gap=0.35) == []
+    assert ks.release_stale(now=0.9, first_repeat=0.5, gap=0.35) == [("up", "dictate")]
+    assert ks.event(F9, True, now=2.0) == (True, [("down", "dictate")])  # next press works
+
+
+def test_hold_without_any_repeat_is_released_after_first_repeat_window():
+    ks = KeyState({"dictate": "f9"})
+    ks.event(F9, True, now=0.0)
+    assert ks.release_stale(now=1.3, first_repeat=0.5, gap=0.35) == [("up", "dictate")]
+
+
+def test_disabled_state_passes_every_key_through():
+    ks = KeyState({"dictate": "f9"})
+    ks.enabled = False
+    assert ks.event(F9, True) == (False, [])
+    assert ks.event(F9, False) == (False, [])
+    ks.enabled = True
+    assert ks.event(F9, True) == (True, [("down", "dictate")])

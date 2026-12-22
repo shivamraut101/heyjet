@@ -7,6 +7,7 @@ carry a tag and pass straight through.
 import ctypes
 import queue
 import threading
+import time
 from ctypes import wintypes as w
 
 from . import win32
@@ -47,9 +48,11 @@ class KeyState:
     """Pure key logic: feed it (vk, is_down) events, get (swallow?, actions) back."""
 
     def __init__(self, bindings: dict[str, str]):
+        self.enabled = True  # False while paused: every key passes through untouched
         self.set_bindings(bindings)
         self._held_mods: set[int] = set()
         self._active: dict[int, str] = {}   # vk -> mode currently held down
+        self._seen: dict[int, tuple[float, float]] = {}  # vk -> (pressed at, last down/repeat)
         self._capture = None
         self._captured_vk: int | None = None
 
@@ -68,7 +71,28 @@ class KeyState:
     def _mods(self) -> frozenset:
         return frozenset(_MOD_OF[vk] for vk in self._held_mods)
 
-    def event(self, vk: int, down: bool) -> tuple[bool, list]:
+    def release_stale(self, now: float, first_repeat: float, gap: float) -> list:
+        """Release holds whose key-up was missed (it went to an elevated window or the lock
+        screen, which a low-level hook never sees). A physically held key auto-repeats, and
+        swallowed keys never update GetAsyncKeyState, so a stop in the repeats is the signal:
+        none within `first_repeat` + `gap` of the press, or none within `gap` once repeating."""
+        out = []
+        for vk, (pressed, last) in list(self._seen.items()):
+            limit = first_repeat + gap if last == pressed else gap
+            if now - last > limit:
+                self._seen.pop(vk, None)
+                mode = self._active.pop(vk, None)
+                if mode:
+                    out.append(("up", mode))
+        return out
+
+    def event(self, vk: int, down: bool, now: float | None = None) -> tuple[bool, list]:
+        if now is None:
+            now = time.monotonic()
+        if not self.enabled and not self._active:
+            if vk in _MOD_OF:
+                (self._held_mods.add if down else self._held_mods.discard)(vk)
+            return False, []
         if vk in _MOD_OF:
             (self._held_mods.add if down else self._held_mods.discard)(vk)
             return False, []
@@ -82,12 +106,15 @@ class KeyState:
             return True, []
         if vk in self._active:
             if down:
+                self._seen[vk] = (self._seen.get(vk, (now, now))[0], now)
                 return True, []                      # auto-repeat while held
+            self._seen.pop(vk, None)
             return True, [("up", self._active.pop(vk))]
         if down:
             mode = self._table.get((self._mods(), vk))
             if mode:
                 self._active[vk] = mode
+                self._seen[vk] = (now, now)
                 return True, [("down", mode)]
             if vk == ESC:
                 return False, [("escape", None)]
@@ -114,6 +141,7 @@ u.CallNextHookEx.restype = ctypes.c_ssize_t
 u.UnhookWindowsHookEx.argtypes = (w.HHOOK,)
 u.GetMessageW.argtypes = (ctypes.POINTER(w.MSG), w.HWND, w.UINT, w.UINT)
 u.PostThreadMessageW.argtypes = (w.DWORD, w.UINT, w.WPARAM, w.LPARAM)
+u.SystemParametersInfoW.argtypes = (w.UINT, w.UINT, ctypes.c_void_p, w.UINT)
 
 
 class Hotkeys:
@@ -125,9 +153,24 @@ class Hotkeys:
         self._ready = threading.Event()
 
     def start(self) -> None:
+        threading.Thread(target=self._watchdog, daemon=True, name="heyjet-keys-watchdog").start()
         threading.Thread(target=self._dispatch, daemon=True, name="heyjet-keys-dispatch").start()
         threading.Thread(target=self._hook_loop, daemon=True, name="heyjet-keys").start()
         self._ready.wait(3)
+
+    def _watchdog(self) -> None:
+        # Windows' "repeat delay" setting: 0..3 -> 250..1000 ms before a held key repeats
+        delay = w.UINT()
+        u.SystemParametersInfoW(0x0016, 0, ctypes.byref(delay), 0)  # SPI_GETKEYBOARDDELAY
+        first_repeat = 0.25 * (delay.value + 1)
+        while True:
+            time.sleep(0.1)
+            if self.state._active:
+                for a in self.state.release_stale(time.monotonic(), first_repeat, gap=0.35):
+                    self._events.put(a)
+
+    def set_enabled(self, on: bool) -> None:
+        self.state.enabled = on
 
     def _dispatch(self) -> None:
         # handlers run here, never inside the hook: Windows unhooks slow hooks silently

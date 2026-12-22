@@ -139,6 +139,7 @@ def main() -> None:
 
     def on_pause(paused):
         app.paused = paused
+        hotkeys.set_enabled(not paused)  # paused keys reach apps again (F9/F10 are debugger keys)
         if tray:
             from .ui import tray_icon_image
             tray.icon = tray_icon_image(paused)
