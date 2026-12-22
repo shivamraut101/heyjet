@@ -446,7 +446,7 @@ Desktop tests only ever type into windows they create, and skip themselves if Wi
 | `heyjet/brand.py` | colours and the mark (icon, tray) |
 | `install.ps1`, `packaging/` | one-command installer, heyjet.exe build |
 
-Design notes and the decisions made along the way: [`docs/superpowers/specs`](docs/superpowers/specs).
+Design notes and the decisions made along the way: [`docs/superpowers/specs`](docs/superpowers/specs). The latest test plan and report (what was tried, what broke, what was fixed): [`docs/testing`](docs/testing). The story of how heyjet was built: [`docs/journey.md`](docs/journey.md).
 
 ## License
 
