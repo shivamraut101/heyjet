@@ -23,6 +23,8 @@ class Shot:
 
 
 class App:
+    SHOT_WAIT = 5.0  # s to wait for a screenshot still being taken when the key is released
+
     def __init__(self, *, ui, settings, recorder, transcriber, brain, voice, border, screen,
                  redact=privacy.redact, paste, read_selection, log=True, background=True):
         self.ui, self.settings = ui, settings
@@ -38,6 +40,7 @@ class App:
         self._shot_thread: threading.Thread | None = None
         self._asks: deque = deque(maxlen=ASK_MEMORY_TURNS)
         self._timing: dict = {}
+        self._req = 0  # request generation: a late screenshot thread checks it before acting
 
     # --- key events (called from the hotkey thread) ---------------------------
     def on_down(self, mode: str) -> None:
@@ -55,6 +58,7 @@ class App:
             self.ui.state("notice", text="Still working on the last one…")
             return
         self._mode, self._t0, self._shot = mode, time.monotonic(), None
+        self._req += 1
         if self.voice.speaking:
             self.voice.stop()
         try:
@@ -70,17 +74,26 @@ class App:
         if looking:
             # capture while the user is still talking: the screen they are looking at now
             if self.background:
-                self._shot_thread = threading.Thread(target=self._take_shot, args=(target,), daemon=True)
+                self._shot_thread = threading.Thread(target=self._take_shot, args=(target, self._req),
+                                                     daemon=True)
                 self._shot_thread.start()
             else:
-                self._take_shot(target)
+                self._take_shot(target, self._req)
 
     def on_up(self, mode: str) -> None:
         if mode != self._mode:
             return
         self._mode = None
         self._t_up = time.monotonic()
-        audio = self.recorder.stop()
+        try:
+            audio = self.recorder.stop()
+        except Exception as e:  # e.g. the mic was unplugged mid-hold
+            self._req += 1
+            self._shot = None
+            self.border.hide()
+            self._busy.release()
+            self.ui.state("error", text=f"Microphone stopped working: {e}")
+            return
         self._stop_ms = int((time.monotonic() - self._t_up) * 1000)
         self._run(self._process, mode, audio)
 
@@ -97,34 +110,42 @@ class App:
             fn(*args)
 
     # --- screen -----------------------------------------------------------------
-    def _take_shot(self, target) -> None:
+    def _take_shot(self, target, req: int) -> None:
         s = self.settings
+        current = lambda: req == self._req  # noqa: E731
         try:
             if s.get("capture_scope") == "desktop":
+                if not current():
+                    return
                 self.border.show(self.screen.virtual_screen())
                 img, rules = self.screen.capture_desktop(s["deny_list"])
                 img, n = self.redact(img)
-                self._shot = Shot(self.screen.to_jpeg(img), target.app, redactions=n, masked=len(rules))
+                if current():
+                    self._shot = Shot(self.screen.to_jpeg(img), target.app, redactions=n, masked=len(rules))
                 return
             rule = privacy.deny_rule(target.title, target.process, s["deny_list"])
             if rule:
                 self._shot = Shot(None, target.app, denied=rule)
                 self.ui.state("notice", text="Private window — screen not shared")
                 return
+            if not current():
+                return
             self.border.show(target.rect)
             img, n = self.redact(self.screen.capture_window(target.hwnd))
-            self._shot = Shot(self.screen.to_jpeg(img), target.app, redactions=n)
+            if current():
+                self._shot = Shot(self.screen.to_jpeg(img), target.app, redactions=n)
         except Exception as e:
-            self.border.hide()
-            self._shot = Shot(None, target.app)
-            self.ui.state("notice", text=f"Couldn't see the screen ({type(e).__name__}) — text only")
+            if current():
+                self.border.hide()
+                self._shot = Shot(None, target.app)
+                self.ui.state("notice", text=f"Couldn't see the screen ({type(e).__name__}) — text only")
 
     # --- pipeline -----------------------------------------------------------------
     def _process(self, mode: str, audio) -> None:
         s = self.settings
         try:
             if self._shot_thread:
-                self._shot_thread.join(5)
+                self._shot_thread.join(self.SHOT_WAIT)
                 self._shot_thread = None
             if audio.size >= 8000 and not audio.any():
                 # exact digital zeros: a virtual or muted device, not a quiet room
@@ -154,6 +175,7 @@ class App:
         except Exception as e:  # never leave the pill stuck
             self.ui.state("error", text=str(e)[:160])
         finally:
+            self._req += 1  # anything still capturing for this request is now ignored
             self.border.hide()
             self._shot = None
             self._busy.release()

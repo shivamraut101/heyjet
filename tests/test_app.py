@@ -236,3 +236,43 @@ def test_digitally_silent_mic_tells_user_to_pick_another():
     press(app, "dictate")
     assert pasted == []
     assert any(n == "error" and "microphone" in d["text"].lower() for n, d in p["ui"].events)
+
+
+class BrokenRecorder(FakeRecorder):
+    def stop(self):
+        raise RuntimeError("device unplugged")
+
+
+def test_mic_failure_on_release_does_not_leave_app_stuck():
+    app, p, pasted = make(recorder=BrokenRecorder())
+    press(app, "dictate_screen")
+    assert any(n == "error" for n, _ in p["ui"].events)
+    assert not p["border"].visible
+    app.recorder = FakeRecorder()
+    press(app, "dictate")
+    assert pasted == ["hello there"]
+
+
+def test_late_screenshot_is_discarded_and_cannot_touch_the_next_request():
+    import threading
+    gate = threading.Event()
+
+    class SlowScreen(FakeScreen):
+        def capture_window(self, hwnd):
+            gate.wait(5)
+            return super().capture_window(hwnd)
+
+    app, p, pasted = make(screen=SlowScreen(), background=True)
+    app.SHOT_WAIT = 0.1
+    app.background = True
+    done = threading.Event()
+    p["ui"].state = (lambda orig: lambda n, **d: (orig(n, **d), n in ("done", "idle", "error") and done.set()))(p["ui"].state)
+    app.on_down("dictate_screen")
+    app.on_up("dictate_screen")
+    assert done.wait(5)
+    assert p["brain"].calls[0][3] is None          # nothing sent: capture didn't finish in time
+    gate.set()                                     # the slow capture finishes after the request
+    import time
+    time.sleep(0.3)
+    assert app._shot is None
+    assert not p["border"].visible
