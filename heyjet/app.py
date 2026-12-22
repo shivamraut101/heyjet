@@ -20,6 +20,7 @@ class Shot:
     denied: str | None = None      # deny-list rule that blocked the capture
     redactions: int = 0            # -1: OCR unavailable
     masked: int = 0                # windows blacked out (desktop scope)
+    selection: str | None = None   # text selected in the target window at key-down
 
 
 class App:
@@ -120,8 +121,10 @@ class App:
                 self.border.show(self.screen.virtual_screen())
                 img, rules = self.screen.capture_desktop(s["deny_list"])
                 img, n = self.redact(img)
+                sel = None if privacy.deny_rule(target.title, target.process, s["deny_list"]) else self._selection()
                 if current():
-                    self._shot = Shot(self.screen.to_jpeg(img), target.app, redactions=n, masked=len(rules))
+                    self._shot = Shot(self.screen.to_jpeg(img), target.app, redactions=n, masked=len(rules),
+                                      selection=sel)
                 return
             rule = privacy.deny_rule(target.title, target.process, s["deny_list"])
             if rule:
@@ -132,13 +135,27 @@ class App:
                 return
             self.border.show(target.rect)
             img, n = self.redact(self.screen.capture_window(target.hwnd))
+            sel = self._selection()
             if current():
-                self._shot = Shot(self.screen.to_jpeg(img), target.app, redactions=n)
+                self._shot = Shot(self.screen.to_jpeg(img), target.app, redactions=n, selection=sel)
         except Exception as e:
             if current():
                 self.border.hide()
                 self._shot = Shot(None, target.app)
                 self.ui.state("notice", text=f"Couldn't see the screen ({type(e).__name__}) — text only")
+
+    def _selection(self) -> str | None:
+        """The selected text in the target window, unless it holds a secret."""
+        try:
+            text = self.read_selection()
+        except Exception:
+            return None
+        if not text:
+            return None
+        if any(privacy.find_secrets(line) for line in text.splitlines()):
+            self.ui.state("notice", text="Your selection looks like a password or card — not shared")
+            return None
+        return text
 
     # --- pipeline -----------------------------------------------------------------
     def _process(self, mode: str, audio) -> None:
@@ -163,15 +180,17 @@ class App:
             shot = self._shot if mode in SCREEN_MODES else None
             app_name = shot.app if shot else self.screen.foreground().app
             image = shot.jpeg if shot else None
+            selection = shot.selection if shot else None
             if shot and self.log:
                 from . import store
                 store.append_privacy({"mode": mode, "app": shot.app, "sent": image is not None,
                                       "denied": shot.denied, "redactions": shot.redactions,
-                                      "masked": shot.masked, "scope": s.get("capture_scope")})
+                                      "masked": shot.masked, "scope": s.get("capture_scope"),
+                                      "selection_chars": len(selection or "")})
             if mode == "ask":
-                self._ask(raw, app_name, image)
+                self._ask(raw, app_name, image, selection)
             else:
-                self._dictate(mode, raw, lang, app_name, image)
+                self._dictate(mode, raw, lang, app_name, image, selection)
         except Exception as e:  # never leave the pill stuck
             self.ui.state("error", text=str(e)[:160])
         finally:
@@ -180,7 +199,7 @@ class App:
             self._shot = None
             self._busy.release()
 
-    def _dictate(self, mode, raw, lang, app_name, image) -> None:
+    def _dictate(self, mode, raw, lang, app_name, image, selection=None) -> None:
         s = self.settings
         text = raw
         use_claude = (mode == "dictate_screen" or brain_mod.needs_claude(raw)
@@ -188,7 +207,7 @@ class App:
         if use_claude:
             t = time.monotonic()
             try:
-                text = self.brain.ask("dictate", raw, app_name, image,
+                text = self.brain.ask("dictate", raw, app_name, image, selection=selection,
                                       script=s.get("hindi_script", "roman")) or raw
             except brain_mod.BrainError:
                 self.ui.state("notice", text="Claude unavailable — pasted raw text")
@@ -203,13 +222,14 @@ class App:
             from . import store
             store.append_history({"mode": mode, "raw": raw, "text": text, "app": app_name,
                                   "claude": use_claude, "screen": image is not None, "ms": ms,
+                                  "edit": selection is not None,
                                   **self._timing})
 
-    def _ask(self, question, app_name, image) -> None:
+    def _ask(self, question, app_name, image, selection=None) -> None:
         now = time.monotonic()
         context = [(q, a) for q, a, t in self._asks if now - t < ASK_MEMORY_SECONDS]
         try:
-            answer = self.brain.ask("ask", question, app_name, image, context=context)
+            answer = self.brain.ask("ask", question, app_name, image, context=context, selection=selection)
         except brain_mod.BrainError as e:
             self.ui.state("error", text=f"Claude unavailable: {e}")
             return

@@ -14,7 +14,8 @@ ULONG_PTR = ctypes.c_size_t
 INPUT_KEYBOARD = 1
 KEYEVENTF_KEYUP = 0x0002
 VK_CONTROL, VK_SHIFT, VK_MENU, VK_LWIN, VK_RWIN = 0x11, 0x10, 0x12, 0x5B, 0x5C
-VK_C, VK_V = 0x43, 0x56
+VK_C, VK_V, VK_INSERT = 0x43, 0x56, 0x2D
+_EXTENDED = {VK_INSERT}  # nav-cluster keys; without the flag Windows may read them as numpad
 INJECTED_TAG = 0x4A455400  # "JET\0": marks our own synthetic keys so the hook ignores them
 
 
@@ -43,7 +44,8 @@ user32.GetAsyncKeyState.restype = ctypes.c_short
 
 def _key(vk: int, up: bool) -> INPUT:
     return INPUT(type=INPUT_KEYBOARD, u=_INPUTUNION(ki=KEYBDINPUT(
-        wVk=vk, dwFlags=KEYEVENTF_KEYUP if up else 0, dwExtraInfo=INJECTED_TAG)))
+        wVk=vk, dwFlags=(KEYEVENTF_KEYUP if up else 0) | (1 if vk in _EXTENDED else 0),
+        dwExtraInfo=INJECTED_TAG)))
 
 
 def send_keys(*events: tuple[int, bool]) -> None:

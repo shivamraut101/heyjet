@@ -276,3 +276,47 @@ def test_late_screenshot_is_discarded_and_cannot_touch_the_next_request():
     time.sleep(0.3)
     assert app._shot is None
     assert not p["border"].visible
+
+
+# --- v2 feature 1: voice editing of the selection --------------------------------------
+def counting_selection(text):
+    calls = []
+    return calls, (lambda: calls.append(1) or text)
+
+
+def test_screen_dictation_sends_the_selection_for_editing():
+    _, sel = counting_selection("teh quick fox")
+    app, p, pasted = make(read_selection=sel, brain=FakeBrain("The quick fox."))
+    press(app, "dictate_screen")
+    assert p["brain"].calls[0][4]["selection"] == "teh quick fox"
+    assert pasted == ["The quick fox."]  # pasting over the still-selected text replaces it
+
+
+def test_plain_dictation_never_touches_the_selection():
+    calls, sel = counting_selection("anything")
+    app, p, _ = make(read_selection=sel)
+    press(app, "dictate")
+    assert calls == []
+
+
+def test_ask_gets_the_selection_as_context():
+    _, sel = counting_selection("ephemeral")
+    app, p, _ = make(read_selection=sel, transcriber=FakeTranscriber("what does this mean"))
+    press(app, "ask")
+    assert p["brain"].calls[0][4]["selection"] == "ephemeral"
+
+
+def test_selection_in_a_denied_window_is_never_read():
+    calls, sel = counting_selection("secret")
+    app, p, _ = make(read_selection=sel, screen=FakeScreen("Bitwarden", "bitwarden.exe"))
+    press(app, "dictate_screen")
+    assert calls == []
+    assert p["brain"].calls[0][4].get("selection") is None
+
+
+def test_selection_holding_a_secret_is_not_shared():
+    _, sel = counting_selection("my password: hunter2")
+    app, p, _ = make(read_selection=sel)
+    press(app, "dictate_screen")
+    assert p["brain"].calls[0][4].get("selection") is None
+    assert any(n == "notice" and "selection" in d["text"].lower() for n, d in p["ui"].events)

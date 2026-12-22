@@ -39,11 +39,29 @@ DICTATE_SCREEN = """
 - A screenshot of the window they are typing into is attached. Use it to spell names, terms and identifiers exactly as shown.
 - If the transcript is an instruction to write something (e.g. "reply saying yes, Friday works", "write a polite no"), write that text itself, in the register of what is on screen, ready to send."""
 
+EDIT = """The user has selected text in {app} and spoke while it was selected. Your reply will replace the selection.
+- If the transcript is an instruction about the selected text (e.g. "make this shorter", "translate to Hindi", "fix the grammar", "turn this into bullet points"), apply it and reply with the full replacement text. Make only the change asked for: keep the meaning, length and format otherwise, and never add greetings, sign-offs or new content.
+- Otherwise the transcript is new text to type over the selection: reply with it cleaned up (no fillers, self-corrections applied, punctuation fixed).
+- Keep the selection's language unless asked to translate; Hindi or Hinglish output uses {script} script.{screen}
+Examples:
+  selected "hey can u send the file asap" + "make this formal" -> Could you please send the file as soon as possible?
+  selected "- milk\n- eggs\n- bread" + "make it one sentence" -> We need milk, eggs and bread.
+  selected "teh meeting is moved" + "fix the spelling" -> The meeting is moved.
+  selected "Tuesday" + "Wednesday" -> Wednesday
+Selected text:
+<<<
+{selection}
+>>>
+Transcript:
+<<<
+{text}
+>>>"""
+
 ASK = """The user is asking you a question out loud{about}. Answer it.
 - Your answer will be spoken by a text-to-speech voice: at most 3 short sentences, plain words, no markdown, no lists, no URLs.
 - Answer in the language the question was asked in. If that is Hindi, write the answer in Devanagari script.
 - If the screenshot doesn't contain what is needed, say so in one sentence.
-- Active app: {app}.{context}
+- Active app: {app}.{selection}{context}
 Question:
 <<<
 {text}
@@ -82,15 +100,19 @@ def clean_reply(s: str) -> str:
 
 
 def build_message(mode: str, text: str, app: str, image_jpeg: bytes | None = None, *,
-                  script: str = "roman", context=()) -> dict:
+                  script: str = "roman", context=(), selection: str | None = None) -> dict:
     script_name = "Devanagari" if script == "devanagari" else "Roman (Latin letters, Hinglish)"
     if mode == "ask":
         ctx = ""
         if context:
             ctx = "\n- Earlier in this conversation:\n" + "\n".join(
                 f"  Q: {q}\n  A: {a}" for q, a in context)
+        sel = f"\n- They have this text selected:\n<<<\n{selection}\n>>>" if selection else ""
         prompt = ASK.format(about=" about what is on their screen (screenshot attached)" if image_jpeg else "",
-                            app=app or "unknown", context=ctx, text=text)
+                            app=app or "unknown", selection=sel, context=ctx, text=text)
+    elif selection:
+        prompt = EDIT.format(app=app or "unknown", script=script_name, selection=selection, text=text,
+                             screen=("\n- A screenshot of the window is attached for context." if image_jpeg else ""))
     else:
         prompt = DICTATE.format(script=script_name, app=app or "unknown",
                                 screen=DICTATE_SCREEN if image_jpeg else "", text=text)
@@ -153,7 +175,7 @@ class Brain:
             raise BrainError(f"couldn't start claude: {e}") from e
 
     def ask(self, mode: str, text: str, app: str, image: bytes | None = None, *,
-            script: str = "roman", context=(), timeout: float = 30) -> str:
+            script: str = "roman", context=(), selection: str | None = None, timeout: float = 30) -> str:
         p = self._take()
         self.start()  # next request's spare starts warming now
         result: dict = {}
@@ -161,7 +183,7 @@ class Brain:
         def read():
             try:
                 p.stdin.write(json.dumps(build_message(mode, text, app, image, script=script,
-                                                       context=context)) + "\n")
+                                                       context=context, selection=selection)) + "\n")
                 p.stdin.flush()
                 for line in p.stdout:
                     try:

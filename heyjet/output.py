@@ -40,11 +40,13 @@ def paste(text: str) -> str:
 
 
 def read_selection(timeout: float = 0.6) -> str:
-    """Copy the current selection (Ctrl+C) and return it; the clipboard is put back after."""
+    """Copy the current selection and return it; the clipboard is put back after.
+    Uses Ctrl+Insert, not Ctrl+C: in a terminal with nothing selected Ctrl+C interrupts the
+    running program, Ctrl+Insert never does."""
     saved = _snapshot()
     win32.set_text("")
     before = win32.clipboard_sequence()
-    win32.chord(win32.VK_CONTROL, win32.VK_C)
+    win32.chord(win32.VK_CONTROL, win32.VK_INSERT)
     got = ""
     end = time.time() + timeout
     while time.time() < end:

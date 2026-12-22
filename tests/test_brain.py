@@ -72,3 +72,17 @@ def test_failing_to_start_claude_raises_brain_error(monkeypatch):
     monkeypatch.setattr(Brain, "_spawn", boom)
     with pytest.raises(BrainError):
         Brain().ask("dictate", "hi", "Notepad")
+
+
+def test_selection_turns_dictation_into_an_edit_of_that_text():
+    from heyjet.brain import build_message
+    msg = build_message("dictate", "make this shorter", "Notepad", selection="A long rambling sentence.")
+    prompt = msg["message"]["content"][-1]["text"]
+    assert "A long rambling sentence." in prompt and "make this shorter" in prompt
+    assert "replace" in prompt.lower()
+
+
+def test_ask_includes_the_selection():
+    from heyjet.brain import build_message
+    prompt = build_message("ask", "what does this mean", "Edge", selection="ephemeral")["message"]["content"][-1]["text"]
+    assert "ephemeral" in prompt
