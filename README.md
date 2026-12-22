@@ -98,6 +98,46 @@ OCR redaction reads English script only; Hindi text on screen is not scanned for
 
 ---
 
+# How heyjet works, in pictures
+
+New here? Start with these. They're taken from the [interactive version](https://htmlpreview.github.io/?https://github.com/shivamraut101/heyjet/blob/main/docs/how-it-works/index.html) ([source](docs/how-it-works/index.html)), where you can click a key and watch its path light up.
+
+**The map.** Each key's path through heyjet, one after another: F9, F10, F8, F7, then meeting notes. Everything except the dark box happens on your PC.
+
+<img src="docs/how-it-works/map.gif" width="900" alt="The system map, lighting up the path of F9, F10, F8, F7 and meeting notes in turn">
+
+**The light on the key.** How heyjet tells you what it's doing, without words.
+
+<img src="docs/how-it-works/light.png" width="900" alt="The six states of the key's light">
+
+**Dictation, step by step.** From pressing F9 to your words appearing, and which steps happen on your PC.
+
+<img src="docs/how-it-works/dictate.png" width="900" alt="Dictation in five steps">
+
+**Looking at your screen, privately.** The checks every screenshot passes before anything leaves your PC.
+
+<img src="docs/how-it-works/screen.png" width="900" alt="The screen privacy pipeline">
+
+**Questions and actions.** F8 is a conversation, and nothing runs until you say yes.
+
+<img src="docs/how-it-works/ask.png" width="900" alt="Ask mode and the approval rule">
+
+**Meeting notes.** Two recordings, written down while the meeting runs.
+
+<img src="docs/how-it-works/meeting.png" width="900" alt="Meeting notes in five steps">
+
+**Learning your words, Claude kept warm, and safe pasting.**
+
+<img src="docs/how-it-works/words.png" width="900" alt="How heyjet learns your words">
+<img src="docs/how-it-works/claude.png" width="900" alt="The warm claude -p process">
+<img src="docs/how-it-works/paste.png" width="900" alt="Pasting without losing your clipboard">
+
+**What runs at the same time** during one F10 dictation, from key-down to paste.
+
+<img src="docs/how-it-works/threads.png" width="900" alt="Parallel lanes of one dictation">
+
+---
+
 # How heyjet works, in detail
 
 Everything below is for the curious and for contributors. File names point into [`heyjet/`](heyjet).

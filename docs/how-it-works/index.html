@@ -1,0 +1,438 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>How heyjet works</title>
+<meta name="claude:search" content="An illustrated, interactive explainer of how heyjet, a Windows voice assistant built on the claude command line tool, works under the hood. Click a key to light up its path through the system map, then read simple step-by-step pictures of dictation, screen privacy, questions and actions, meeting notes, word learning, the warm Claude process, safe pasting, threads, stored data, failure handling and timings.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@100..125,500..800&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light;--bg:#f5f6f8;--card:#fff;--ink:#0e0f13;--muted:#5e6270;--line:#e3e5ea;--blue:#3d5afe;--wash:#eef1ff;--red:#ff3b30;--redwash:#fff1f0;--green:#17a673}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Segoe UI Variable Text","Segoe UI",system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3,.k,.flowbtn,.node b{font-family:Archivo,"Segoe UI",sans-serif;font-stretch:106%}
+main{max-width:1180px;margin:0 auto;padding:28px 20px 80px}
+header{display:flex;gap:18px;align-items:center;margin-bottom:6px}
+h1{font-size:clamp(32px,5vw,48px);line-height:1.05;margin:0;font-weight:800;letter-spacing:-.02em}
+.lede{color:var(--muted);font-size:17px;max-width:70ch;margin:8px 0 0}
+h2{font-size:26px;line-height:1.15;margin:0 0 6px;font-weight:800}
+h3{font-size:16px;margin:0 0 4px;font-weight:700}
+p{margin:0 0 10px;max-width:72ch}
+section{margin-top:56px}
+.sub{color:var(--muted);margin-bottom:16px}
+nav.toc{display:flex;gap:8px;overflow-x:auto;padding:14px 0 4px;position:sticky;top:0;background:var(--bg);z-index:5}
+nav.toc a{flex:none;font-size:14px;color:var(--muted);text-decoration:none;padding:6px 12px;border:1px solid var(--line);border-radius:999px;background:var(--card)}
+nav.toc a:hover{color:var(--ink);border-color:#c8ccd6}
+@media(max-width:900px){nav.toc{position:static}}
+html{scroll-padding-top:70px;scroll-behavior:smooth}
+@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}*{animation:none!important;transition:none!important}}
+
+/* the key */
+.key{position:relative;flex:none;width:var(--s,40px);height:var(--s,40px);border-radius:calc(var(--s,40px)*.297);background:linear-gradient(#7c96ff,#3852f0)}
+.key::before,.key i{content:"";position:absolute;left:14%;top:15.6%;width:71.9%;border-radius:calc(var(--s,40px)*.2)}
+.key::before{height:68.8%;background:#c4c8d6}
+.key i{height:56.3%;background:#fff}
+.key b{position:absolute;width:12.5%;height:12.5%;border-radius:50%;left:64.8%;top:25%;background:var(--blue)}
+.key.cw b{animation:cw 2.4s ease-in-out infinite}.key.ccw b{animation:ccw 2.4s ease-in-out infinite}
+.key.think b{animation:breathe 1s ease-in-out infinite}
+.key.see i{background:var(--red)}.key.see::before{background:#c42a21}.key.see b{background:#fff}
+.key.rec b{background:var(--red)}
+.key.paused{background:linear-gradient(#aaacb4,#8c8f98)}.key.paused b{background:#9699a2}
+@keyframes cw{0%,13.75%,100%{left:64.8%;top:25%}25%,38.75%{left:64.8%;top:51.6%}50%,63.75%{left:22.7%;top:51.6%}75%,88.75%{left:22.7%;top:25%}}
+@keyframes ccw{0%,13.75%,100%{left:64.8%;top:25%}25%,38.75%{left:22.7%;top:25%}50%,63.75%{left:22.7%;top:51.6%}75%,88.75%{left:64.8%;top:51.6%}}
+@keyframes breathe{50%{transform:scale(1.4);opacity:.6}}
+
+/* map */
+.map{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:18px;margin-top:22px}
+.flows{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:12px}
+.flowbtn{font-size:14px;font-weight:700;border:1px solid var(--line);background:var(--card);border-radius:10px;padding:8px 14px;cursor:pointer;min-height:40px;color:var(--ink)}
+.flowbtn[aria-pressed=true]{background:var(--ink);color:#fff;border-color:var(--ink)}
+.flowbtn:focus-visible{outline:3px solid var(--blue);outline-offset:2px}
+.caption{min-height:3.2em;color:var(--muted);font-size:15px;margin:10px 2px 0}
+svg{display:block;width:100%;height:auto}
+.n rect{fill:#fff;stroke:var(--line);stroke-width:1.5;transition:fill .2s,stroke .2s}
+.n text{font:600 13px Archivo,"Segoe UI",sans-serif;fill:var(--ink)}
+.n .s{font:12px "Segoe UI",sans-serif;fill:var(--muted)}
+.e{stroke:#c9ccd5;stroke-width:1.6;fill:none;transition:stroke .2s,opacity .2s}
+.dim .n:not(.on) {opacity:.32}
+.dim .e:not(.on){opacity:.18}
+.n.on rect{stroke:var(--blue);stroke-width:2.2;fill:var(--wash)}
+.e.on{stroke:var(--blue);stroke-width:2.6;stroke-dasharray:7 6;animation:flow 0.9s linear infinite}
+@keyframes flow{to{stroke-dashoffset:-13}}
+.cloud rect{fill:#0e0f13!important;stroke:#0e0f13!important}.cloud text{fill:#fff!important}.cloud .s{fill:#aab!important}
+.cloud.on rect{fill:#1b1e2b!important;stroke:var(--blue)!important}
+.band{font:700 11px Archivo,sans-serif;fill:var(--muted);letter-spacing:.02em}
+
+/* cards & flows */
+.grid{display:grid;gap:14px;grid-template-columns:repeat(auto-fit,minmax(min(100%,250px),1fr))}
+.card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:18px}
+.card.dark{background:var(--ink);color:#fff;border-color:var(--ink)}
+.card.dark p,.card.dark .muted{color:#b9bccb}
+.muted{color:var(--muted);font-size:14px}
+.steps{display:flex;flex-wrap:wrap;gap:10px;align-items:stretch;margin:14px 0 4px;padding:0;list-style:none}
+.steps li{flex:1 1 170px;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px;position:relative}
+.steps li .n2{display:inline-grid;place-items:center;width:24px;height:24px;border-radius:50%;background:var(--ink);color:#fff;font:700 12px Archivo,sans-serif;margin-bottom:6px}
+.steps li.cloud2{background:var(--ink);color:#fff;border-color:var(--ink)}.steps li.cloud2 .muted{color:#b9bccb}.steps li.cloud2 .n2{background:var(--blue)}
+.steps li.red{border-color:var(--red);background:var(--redwash)}.steps li.red .n2{background:var(--red)}
+.steps li b{display:block;font-family:Archivo,sans-serif;font-size:15px;margin-bottom:2px}
+.where{display:inline-block;font-size:12px;border-radius:999px;padding:1px 8px;margin-top:6px;background:#eef0f4;color:var(--muted)}
+.where.pc{background:#e8f7f0;color:#0f7a53}.where.cl{background:#e9ecff;color:#2a3fc4}
+.legend{display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(min(100%,330px),1fr))}
+.legend .card{display:flex;gap:14px;align-items:center}
+.row{display:grid;grid-template-columns:140px minmax(0,1fr) 64px;gap:12px;align-items:center;margin:10px 0}
+.track{display:flex;height:30px;border-radius:8px;overflow:hidden;background:#eceef2}
+.seg{display:flex;align-items:center;padding:0 8px;font-size:12px;color:#fff;white-space:nowrap;overflow:hidden}
+.tot{font-weight:700;font-family:Archivo,sans-serif;text-align:right}
+table{width:100%;border-collapse:collapse;background:var(--card);border:1px solid var(--line);border-radius:14px;overflow:hidden}
+th,td{text-align:left;padding:11px 14px;border-bottom:1px solid var(--line);vertical-align:top;font-size:15px}
+th{font-size:13px;color:var(--muted);font-weight:600;background:#fafbfc}
+code{font:13px Consolas,monospace;background:#eef0f4;border-radius:5px;padding:1px 5px;overflow-wrap:anywhere}
+.lanes{display:grid;gap:6px}
+.lane{display:grid;grid-template-columns:170px minmax(0,1fr);gap:12px;align-items:center}
+.lane .bar{height:26px;border-radius:7px;display:flex;align-items:center;padding:0 8px;font-size:12.5px;color:#fff;white-space:nowrap;overflow:hidden}
+.lane .bar[style*="#dfe3ff"]{color:#2a3fc4}
+.pill-demo{display:inline-flex;align-items:center;gap:12px;background:var(--ink);color:#f5f6f8;border-radius:12px;padding:6px 14px 6px 6px;font-size:14px}
+.pill-demo span{color:#9a9da8}
+.ok{color:var(--green);font-weight:700}.risk{color:#b45309;font-weight:700}.bad{color:var(--red);font-weight:700}
+@media(max-width:600px){.row{grid-template-columns:1fr 56px}.row>span:first-child{grid-column:1/-1}.lane{grid-template-columns:1fr}table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flow-root;border:0;padding:3px 14px;padding-inline-start:calc(8em + 14px)}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;color:var(--muted)}}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+<body>
+<main>
+<header><span class="key cw" style="--s:64px"><i></i><b></b></span><div><h1>How heyjet works</h1></div></header>
+<p class="lede">You hold a key and talk. heyjet listens on your PC, writes down what you say while you're still saying it, asks Claude only when it helps, and pastes, speaks or acts. Click a key below to watch its path light up.</p>
+
+<nav class="toc" aria-label="Sections">
+<a href="#map">The map</a><a href="#light">The light</a><a href="#dictate">Dictation</a><a href="#screen">Screen &amp; privacy</a><a href="#ask">Questions &amp; actions</a><a href="#voice">Voice</a><a href="#meeting">Meetings</a><a href="#words">Learning words</a><a href="#claude">Claude</a><a href="#paste">Pasting</a><a href="#threads">At the same time</a><a href="#data">Your data</a><a href="#fail">When things go wrong</a><a href="#speed">Speed</a><a href="#health">Reliability</a>
+</nav>
+
+<section id="map" style="margin-top:24px">
+<h2>The map</h2>
+<p class="sub">Everything except the dark box happens on your PC. Only the dark box talks to the internet, through your Claude plan.</p>
+<div class="map">
+  <div class="flows" role="group" aria-label="Show a path" id="flows"></div>
+  <svg id="svg" viewBox="0 0 1120 470" role="img" aria-label="System map: inputs on the left, local processing, the heyjet core, Claude, and outputs on the right."></svg>
+  <p class="caption" id="cap" aria-live="polite"></p>
+</div>
+</section>
+
+<section id="light">
+<h2>The light on the key</h2>
+<p class="sub">heyjet never needs words to tell you what it's doing. Its key is in the pill at the bottom of your screen and in the tray.</p>
+<div class="legend">
+  <div class="card"><span class="key cw"><i></i><b></b></span><div><h3>Clockwise</h3><span class="muted">Listening. It moves while you talk, rests when you pause, and glows with your volume.</span></div></div>
+  <div class="card"><span class="key ccw"><i></i><b></b></span><div><h3>Anticlockwise</h3><span class="muted">heyjet is talking. Esc stops it.</span></div></div>
+  <div class="card"><span class="key think"><i></i><b></b></span><div><h3>Breathing</h3><span class="muted">Thinking: writing your text or asking Claude.</span></div></div>
+  <div class="card"><span class="key see cw"><i></i><b></b></span><div><h3>Red key</h3><span class="muted">Looking at your screen, inside a red frame. Only for seconds.</span></div></div>
+  <div class="card"><span class="key rec"><i></i><b></b></span><div><h3>Red light</h3><span class="muted">Recording a meeting.</span></div></div>
+  <div class="card"><span class="key paused"><i></i><b></b></span><div><h3>Grey</h3><span class="muted">Keys paused: they work normally in your apps.</span></div></div>
+</div>
+<div class="grid" style="margin-top:14px">
+  <div class="card"><span class="pill-demo"><span class="key cw" style="--s:30px"><i></i><b></b></span>0:03</span><p class="muted" style="margin:10px 0 0">The pill at the bottom of your screen while you talk: just the key and a timer.</p></div>
+  <div class="card"><span class="pill-demo"><span class="key see cw" style="--s:30px"><i></i><b></b></span>Gmail <span>0:02</span></span><p class="muted" style="margin:10px 0 0">While it looks at your screen: the red key and the name of what it sees.</p></div>
+</div>
+</section>
+
+<section id="dictate">
+<h2>Dictation, step by step (F9)</h2>
+<p class="sub">What happens between pressing F9 and your words appearing.</p>
+<ol class="steps" id="s-dictate"></ol>
+<div class="grid" style="margin-top:14px">
+  <div class="card"><h3>Does Claude get involved?</h3><p class="muted" style="margin:0">Only when it helps: more than 12 words, filler words ("um", "like"), corrections ("no wait, 6"), Hinglish that should be written in Roman letters, or any F10 dictation. A short clean sentence is pasted straight from Whisper, which is the fastest path.</p></div>
+  <div class="card"><h3>Writing while you talk</h3><p class="muted" style="margin:0">Every 0.3 s heyjet checks for a pause. When you pause for half a second after at least 4 s of speech, that part is transcribed in the background. When you let go, only the last bit is left: a 16 s dictation went from 2.0 s to 0.8 s of waiting.</p></div>
+  <div class="card"><h3>Say "remember"</h3><p class="muted" style="margin:0">"remember Pixory, spelled P I X O R Y" isn't typed: heyjet learns the word instead (see <a href="#words">Learning words</a>).</p></div>
+</div>
+</section>
+
+<section id="screen">
+<h2>Looking at your screen, privately (F10, F8)</h2>
+<p class="sub">The screenshot is taken the moment you press the key, while you're still talking, and passes four checks before anything leaves your PC.</p>
+<ol class="steps" id="s-screen"></ol>
+<div class="grid" style="margin-top:14px">
+  <div class="card"><h3>Edit what you selected</h3><p class="muted" style="margin:0">Select text, hold F10, say "make this shorter". heyjet copies the selection with Ctrl+Insert (Ctrl+C would stop a program in a terminal), sends it with your words, and pastes the result over it.</p></div>
+  <div class="card"><h3>What's never captured</h3><p class="muted" style="margin:0">Password managers, private browser windows, sign-in prompts, banks and payment apps, plus any word you add in Settings. In whole-desktop mode those windows are painted black instead.</p></div>
+  <div class="card"><h3>What's blacked out</h3><p class="muted" style="margin:0">Card numbers (checked with the Luhn test), OTPs, CVVs, PAN, Aadhaar, account numbers, API keys and lines like "password:". Found with Windows' own text recognition (English script).</p></div>
+</div>
+</section>
+
+<section id="ask">
+<h2>Questions and actions (F8)</h2>
+<p class="sub">F8 is a conversation: it remembers 8 turns until 10 quiet minutes pass or you say "new chat". Claude can also suggest one action, which waits for you.</p>
+<ol class="steps" id="s-ask"></ol>
+<div class="grid" style="margin-top:14px">
+  <div class="card dark"><h3>The approval rule</h3><p>Claude only <i>suggests</i>. Nothing runs until you tap F8 again or click "Do it". Esc, any other key, or 20 seconds cancels.</p></div>
+  <div class="card"><h3>What it may do</h3><p class="muted" style="margin:0">Open a website (http/https only) · open an app from your Start menu · find files by name · open a found file (never programs) · read one document to answer (text or .docx, 50 KB, secrets hidden) · save a note to Documents\heyjet notes.</p></div>
+  <div class="card"><h3>What it can't</h3><p class="muted" style="margin:0">Send messages, delete anything, or run commands. Claude runs with no tools at all, so it can only reply with text.</p></div>
+</div>
+</section>
+
+<section id="voice">
+<h2>The voice (F8 answers, F7 read aloud)</h2>
+<ol class="steps" id="s-voice"></ol>
+</section>
+
+<section id="meeting">
+<h2>Meeting notes</h2>
+<p class="sub">Start from Home or the tray. Two recordings run side by side and are written down during the meeting, so stopping takes seconds.</p>
+<ol class="steps" id="s-meeting"></ol>
+<p class="muted">Wear headphones: otherwise the other side's voices can reach your mic and appear under "Me". Quitting heyjet mid-meeting saves the transcript at once, without waiting for Claude.</p>
+</section>
+
+<section id="words">
+<h2>Learning your words</h2>
+<div class="grid">
+  <div class="card"><h3>1. Fix it in History</h3><p class="muted" style="margin:0">Change "jet brains" to "JetBrains" and save. heyjet compares the two word by word.</p></div>
+  <div class="card"><h3>2. Only real mishearings</h3><p class="muted" style="margin:0">It learns a swap only if the change is 4 words or fewer and the words look alike (at least 50% the same letters). "see you" → "meet" is a rewrite, so it isn't learned.</p></div>
+  <div class="card"><h3>3. Used everywhere</h3><p class="muted" style="margin:0">Fixes are applied right after Whisper, your word list primes Whisper and is given to Claude, and Settings lists everything with a remove button.</p></div>
+</div>
+</section>
+
+<section id="claude">
+<h2>Claude, kept warm</h2>
+<p class="sub">Starting <code>claude -p</code> takes about 2.7 s. heyjet keeps one already started and waiting, so you never wait for it.</p>
+<ol class="steps" id="s-claude"></ol>
+<p class="muted">It runs as Haiku with no tools, no MCP servers and none of your Claude Code settings or CLAUDE.md files, in an empty folder. Each process answers one request and is closed, so nothing carries over unless heyjet sends it (the F8 conversation). If Claude fails, dictation pastes Whisper's own text and tells you.</p>
+</section>
+
+<section id="paste">
+<h2>Pasting without losing your clipboard</h2>
+<ol class="steps" id="s-paste"></ol>
+</section>
+
+<section id="threads">
+<h2>What runs at the same time</h2>
+<p class="sub">Each job has its own lane so nothing slow ever blocks something time-critical. This is one F10 dictation, from key-down (left) to paste (right).</p>
+<div class="card lanes" id="lanes"></div>
+</section>
+
+<section id="data">
+<h2>Where your data lives</h2>
+<table class="stack"><thead><tr><th>Where</th><th>What</th><th>Leaves your PC?</th></tr></thead><tbody id="data-rows"></tbody></table>
+</section>
+
+<section id="fail">
+<h2>When something goes wrong</h2>
+<table class="stack"><thead><tr><th>If…</th><th>heyjet…</th></tr></thead><tbody id="fail-rows"></tbody></table>
+</section>
+
+<section id="speed">
+<h2>Where the time goes</h2>
+<p class="sub">From letting go of the key to the text appearing, measured on a 12-thread laptop with no GPU.</p>
+<div id="bars"></div>
+</section>
+
+<section id="health">
+<h2>How reliable it is today</h2>
+<p class="sub">An honest status, from tests and from the first real uses.</p>
+<table class="stack"><thead><tr><th>Part</th><th>Status</th><th>Why</th></tr></thead><tbody id="health-rows"></tbody></table>
+<p class="muted" style="margin-top:12px">Next on the list: a fidelity guard so Claude can never add words you didn't say, measuring accuracy with your own voice, getting under 1.5 s, a health view inside heyjet, a one-hour meeting test, and restarting itself after a crash.</p>
+</section>
+</main>
+
+<script>
+{
+const $ = (s) => document.querySelector(s);
+const esc = (t) => String(t).replace(/[&<>"']/g, (c) => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+
+/* ---------------- the map ---------------- */
+const W = 172, H = 56;
+const nodes = {
+  key:   [20, 40, "Your key", "F9 · F10 · F8 · F7"],
+  mic:   [20, 125, "Microphone", "16 kHz, while held"],
+  scr:   [20, 210, "Your screen", "the window you're in"],
+  sel:   [20, 295, "Selected text", "copied with Ctrl+Insert"],
+  pcs:   [20, 380, "PC sound", "meetings only"],
+  hook:  [242, 40, "Keyboard hook", "swallows the key"],
+  stt:   [242, 125, "Whisper, live", "on your PC"],
+  priv:  [242, 210, "Privacy filter", "deny list + OCR"],
+  sec:   [242, 295, "Secret check", "before it's sent"],
+  rec:   [242, 380, "Meeting recorder", "Me + Others"],
+  core:  [464, 40, "heyjet core", "decides what happens"],
+  cl:    [686, 168, "claude -p", "warm, no tools"],
+  paste: [908, 40, "Paste", "where your cursor is"],
+  pill:  [908, 125, "The key's light", "pill and tray"],
+  voice: [908, 210, "Kokoro voice", "on your PC"],
+  act:   [908, 295, "Actions", "only after you say yes"],
+  notes: [908, 380, "Notes file", "Documents\\heyjet notes"],
+};
+const coreH = 396;
+const edges = [
+  ["key","hook"],["mic","stt"],["scr","priv"],["sel","sec"],["pcs","rec"],["mic","rec"],
+  ["hook","core"],["stt","core"],["priv","core"],["sec","core"],["rec","core"],["sel","core2"],
+  ["core","cl"],["cl","core"],
+  ["core","paste"],["core","pill"],["core","voice"],["core","act"],["core","notes"],
+];
+const flows = {
+  all:   {label: "Everything", nodes: Object.keys(nodes), cap: "All the parts. Pick a key to see only its path."},
+  f9:    {label: "F9 Dictate", nodes: ["key","hook","mic","stt","core","cl","paste","pill"], cap: "Hold F9 and talk: Whisper writes it down on your PC while you speak. If it's messy, Claude tidies it. Then it's pasted where your cursor is. The key's light circles with your voice."},
+  f10:   {label: "F10 With screen", nodes: ["key","hook","mic","stt","scr","priv","sel","sec","core","cl","paste","pill"], cap: "Like F9, but heyjet also looks at your window (after the privacy filter) and at any selected text, so names come out right and \"make this shorter\" rewrites your selection."},
+  f8:    {label: "F8 Ask", nodes: ["key","hook","mic","stt","scr","priv","sel","sec","core","cl","voice","pill","act"], cap: "Ask about your screen: Claude answers, Kokoro speaks it on your PC, and the card shows it. If you asked it to do something, the action waits for your OK."},
+  f7:    {label: "F7 Read aloud", nodes: ["key","hook","sel","core","voice","pill"], cap: "Select text and tap F7: it's read aloud by Kokoro on your PC. Nothing goes to Claude."},
+  meet:  {label: "Meeting notes", nodes: ["mic","pcs","rec","stt","core","cl","notes","pill"], cap: "Your mic (Me) and your PC's sound (Others) are recorded and written down during the meeting. When you stop, Claude writes the summary, decisions and action items."},
+};
+const svg = $("#svg"), NS = "http://www.w3.org/2000/svg";
+const mk = (tag, attrs, parent = svg) => { const e = document.createElementNS(NS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); parent.append(e); return e; };
+[["YOU", 20], ["ON YOUR PC", 242], ["HEYJET", 464], ["INTERNET", 686], ["WHAT YOU GET", 908]].forEach(([t, x]) => { const e = mk("text", {x, y: 24, class: "band"}); e.textContent = t; });
+const anchor = (id, side) => {
+  if (id === "core2") return [464, 323];
+  const [x, y] = nodes[id], h = id === "core" ? coreH : id === "cl" ? 120 : H;
+  if (id === "core") return side === "l" ? [x, null] : [x + W, null];
+  return side === "l" ? [x, y + h / 2] : [x + W, y + h / 2];
+};
+const edgeEls = edges.map(([a, b]) => {
+  let [x1, y1] = anchor(a, "r"), [x2, y2] = anchor(b, "l");
+  if (a === "core") { y1 = b === "cl" ? 214 : nodes[b][1] + H / 2; }
+  if (b === "core") { y2 = a === "cl" ? 262 : nodes[a][1] + H / 2; }
+  if (a === "cl") { [x1, y1] = [686, 262]; [x2] = [464 + W]; }
+  if (b === "core2") { [x2, y2] = [464, 335]; }
+  const mid = (x1 + x2) / 2;
+  const d = a === "mic" && b === "rec" ? `M${x1},${y1} C${x1 + 30},${y1} ${x2 - 30},${y2} ${x2},${y2}`
+          : `M${x1},${y1} C${mid},${y1} ${mid},${y2} ${x2},${y2}`;
+  const e = mk("path", {d, class: "e"});
+  e.dataset.a = a; e.dataset.b = b === "core2" ? "core" : b;
+  return e;
+});
+const nodeEls = {};
+for (const [id, [x, y, t, s]] of Object.entries(nodes)) {
+  const g = mk("g", {class: "n" + (id === "cl" ? " cloud" : "")});
+  const h = id === "core" ? coreH : id === "cl" ? 120 : H;
+  mk("rect", {x, y, width: W, height: h, rx: 12}, g);
+  const ty = id === "core" ? y + 150 : y + h / 2 - 4;
+  const a = mk("text", {x: x + 14, y: ty}, g); a.textContent = t;
+  const b = mk("text", {x: x + 14, y: ty + 17, class: "s"}, g); b.textContent = s;
+  nodeEls[id] = g;
+}
+const coreNotes = ["• is it a \"remember…\"?", "• learned word fixes", "• does Claude help here?", "• one job at a time", "• conversation memory", "• actions wait for OK"];
+coreNotes.forEach((t, i) => { const e = mk("text", {x: 478, y: 272 + i * 22, class: "s"}, nodeEls.core); e.textContent = t; });
+function show(f) {
+  const set = new Set(flows[f].nodes);
+  svg.classList.toggle("dim", f !== "all");
+  for (const [id, g] of Object.entries(nodeEls)) g.classList.toggle("on", f !== "all" && set.has(id));
+  edgeEls.forEach((e) => e.classList.toggle("on", f !== "all" && set.has(e.dataset.a) && set.has(e.dataset.b) && !(f === "f7" && e.dataset.a === "sel" && e.dataset.b === "sec")));
+  $("#cap").textContent = flows[f].cap;
+  document.querySelectorAll(".flowbtn").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.f === f)));
+}
+$("#flows").innerHTML = Object.entries(flows).map(([k, v]) => `<button class="flowbtn" data-f="${k}" aria-pressed="false">${esc(v.label)}</button>`).join("");
+$("#flows").addEventListener("click", (e) => { const b = e.target.closest(".flowbtn"); if (b) show(b.dataset.f); });
+// ?flow=f10 opens the map on a path; ?shot=light shows one section alone (used to make the README's pictures)
+const q = new URLSearchParams(location.search);
+show(flows[q.get("flow")] ? q.get("flow") : "f9");
+if (q.get("shot")) {
+  document.querySelectorAll("main > *").forEach((el) => { if (el.id !== q.get("shot")) el.style.display = "none"; });
+  const only = document.getElementById(q.get("shot")); if (only) only.style.marginTop = "0";
+  document.querySelectorAll("*").forEach((el) => (el.style.animationPlayState = "paused"));
+}
+
+/* ---------------- step pictures ---------------- */
+const steps = (id, list) => { $(id).innerHTML = list.map(([t, d, w, cls], i) => `<li class="${cls || ""}"><span class="n2">${i + 1}</span><b>${esc(t)}</b><span class="muted">${esc(d)}</span><br><span class="where ${w === "Claude" ? "cl" : w === "Your PC" ? "pc" : ""}">${esc(w)}</span></li>`).join(""); };
+steps("#s-dictate", [
+  ["You press F9", "The keyboard hook swallows it, so your app never sees F9. The key's light starts circling.", "Your PC"],
+  ["You talk", "The mic records; at each pause, finished sentences are written down in the background.", "Your PC"],
+  ["You let go", "Whisper writes down only the last bit. English or Hindi is picked automatically.", "Your PC"],
+  ["Tidy up", "Your learned word fixes are applied. Messy speech goes to Claude for clean-up.", "Claude, only if needed", "cloud2"],
+  ["Paste", "The text goes in where your cursor is, and your clipboard is put back.", "Your PC"],
+]);
+steps("#s-screen", [
+  ["Is it private?", "If the window is a password manager, bank, private browser or sign-in, it's never captured.", "Your PC"],
+  ["Red frame + red key", "A red frame appears around exactly what's captured, and the key turns red.", "Your PC", "red"],
+  ["Black out secrets", "Windows' text recognition finds cards, OTPs, PAN, Aadhaar, keys and passwords, and covers them.", "Your PC"],
+  ["Shrink, keep in memory", "A JPEG of at most 1280 px, never saved to disk. A selection with a secret in it isn't sent.", "Your PC"],
+  ["Sent once", "With your words, to Claude. Then the frame disappears and one line goes into the Privacy log.", "Claude", "cloud2"],
+]);
+steps("#s-ask", [
+  ["Ask", "Hold F8 and ask. Your screen and any selection come along (after the privacy checks).", "Your PC"],
+  ["Claude replies in two parts", "What to say, and optionally one action from the allowed list. Anything else is thrown away.", "Claude", "cloud2"],
+  ["You hear it", "Kokoro speaks the answer; the card shows it with earlier turns above.", "Your PC"],
+  ["If it's an action", "The card says exactly what will happen, for example \"Open youtube.com\".", "Your PC"],
+  ["You decide", "Tap F8 again or click Do it. Esc or 20 seconds cancels. Found files join the conversation, so \"open the second one\" works.", "Your PC"],
+]);
+steps("#s-voice", [
+  ["Split into sentences", "So speech can start before the whole answer is ready.", "Your PC"],
+  ["Kokoro speaks", "An 82M-parameter voice on your CPU. English: Heart; Hindi: Alpha (changeable).", "Your PC"],
+  ["The light circles back", "Anticlockwise while heyjet speaks. Esc or the read key stops it.", "Your PC"],
+]);
+steps("#s-meeting", [
+  ["Two recordings", "Your mic as \"Me\", and everything your PC plays (Zoom, Meet, Teams) as \"Others\".", "Your PC"],
+  ["Cut at pauses", "Each side is cut into pieces at natural pauses (3 to 20 s); silence is skipped.", "Your PC"],
+  ["Written down live", "Whisper transcribes each piece while the meeting continues.", "Your PC"],
+  ["You press Stop", "Lines are put in time order. Claude writes summary, decisions, action items, open questions.", "Claude", "cloud2"],
+  ["The note opens", "Markdown with the full transcript, in Documents\\heyjet notes.", "Your PC"],
+]);
+steps("#s-claude", [
+  ["One is always waiting", "A claude -p process is started in advance and waits, idle.", "Your PC"],
+  ["Your request takes it", "heyjet writes one message and reads the reply.", "Claude", "cloud2"],
+  ["The next one starts", "At the same moment a fresh spare starts warming up for next time.", "Your PC"],
+  ["Closed after one answer", "Nothing is remembered between requests unless heyjet sends it on purpose.", "Your PC"],
+]);
+steps("#s-paste", [
+  ["Save your clipboard", "Every format: text, images, rich text, files.", "Your PC"],
+  ["Put the text in", "Marked so it stays out of Win+V history and cloud sync.", "Your PC"],
+  ["Press Ctrl+V for you", "Tagged so heyjet's own hook lets it through.", "Your PC"],
+  ["Put yours back", "0.4 s later, only if nothing else changed the clipboard meanwhile.", "Your PC"],
+]);
+
+/* ---------------- lanes ---------------- */
+const lanes = [
+  ["Keyboard hook", 0, 6, "#0e0f13", "down"], ["Keyboard hook", 84, 6, "#0e0f13", "up"],
+  ["Microphone", 2, 84, "#3d5afe", "recording while you talk"],
+  ["Screenshot + privacy", 3, 20, "#ff3b30", "capture, OCR, red frame"],
+  ["Live Whisper", 30, 14, "#17a673", "sentence 1"], ["Live Whisper", 60, 14, "#17a673", "sentence 2"],
+  ["Processing", 88, 6, "#17a673", "tail"], ["Processing", 94, 0, "#17a673", ""],
+  ["Claude (warm)", 94, 0, "#6b7280", ""],
+  ["Pill and light", 0, 100, "#dfe3ff", "the light circles with your voice → breathes while writing → ✓ pasted"],
+];
+const byLane = {};
+lanes.forEach(([n, a, w, c, t]) => (byLane[n] ||= []).push([a, w, c, t]));
+byLane["Claude (warm)"] = [[88, 10, "#0e0f13", "clean-up"]];
+byLane["Processing"] = [[86, 5, "#17a673", "tail"], [97, 3, "#0e0f13", "✓"]];
+$("#lanes").innerHTML = Object.entries(byLane).map(([n, bars]) => `<div class="lane"><span class="muted">${esc(n)}</span><div style="position:relative;height:26px">${bars.map(([a, w, c, t]) => `<div class="bar" style="position:absolute;left:${a}%;width:${Math.max(w, 1.5)}%;background:${c}">${esc(t)}</div>`).join("")}</div></div>`).join("")
+  + `<p class="muted" style="margin:8px 0 0">The key goes up near the right edge: only the tail and Claude's clean-up happen after that.</p>`;
+
+/* ---------------- tables ---------------- */
+const rows = (id, data) => { $(id).innerHTML = data.map((r) => `<tr>${r.map((c) => `<td>${c}</td>`).join("")}</tr>`).join(""); };
+rows("#data-rows", [
+  ["<code>%APPDATA%\\heyjet\\settings.json</code>", "Settings, your word list, learned fixes", "No"],
+  ["<code>%APPDATA%\\heyjet\\history.jsonl</code>", "What you dictated and asked, with timings (can be turned off)", "No"],
+  ["<code>%APPDATA%\\heyjet\\privacy.jsonl</code>", "When and where heyjet looked, what it blocked or hid. Never the image", "No"],
+  ["<code>%APPDATA%\\heyjet\\models</code>, Hugging Face cache", "Kokoro voice, Whisper models", "No"],
+  ["<code>Documents\\heyjet notes</code>", "Notes and meeting notes", "No"],
+  ["Sent to Claude", "Your words; a redacted screenshot (F10/F8); a selection without secrets; a file you approved; a meeting transcript", "<b>Yes</b>, through your Claude plan"],
+]);
+rows("#fail-rows", [
+  ["your mic sends exact silence", "tells you to pick another mic in Settings"],
+  ["the mic is unplugged while you talk", "stops cleanly; the next press works"],
+  ["Claude is missing or fails", "pastes Whisper's own words and says Claude was unavailable"],
+  ["the app runs as administrator", "leaves the text on the clipboard: press Ctrl+V"],
+  ["Windows loses your key-up", "notices the key stopped repeating and stops listening"],
+  ["the window is private", "doesn't capture it; answers from your words only"],
+  ["text recognition is unavailable", "sends the screenshot but marks it in the Privacy log"],
+  ["you ignore an action", "cancels it after 20 s"],
+  ["heyjet quits mid-meeting", "saves the transcript straight away"],
+  ["something tries to close the pill", "refuses; it only closes when heyjet quits"],
+]);
+rows("#health-rows", [
+  ["Keys and paste", '<span class="ok">Good</span>', "Tested on real windows, keys and the clipboard"],
+  ["Privacy filter", '<span class="ok">Good</span>', "Works as designed; OCR reads English only and patterns can miss unlabelled secrets"],
+  ["F9 dictation", '<span class="risk">Medium</span>', "Solid pipeline; accuracy with a laptop mic and Hinglish not yet measured with your voice"],
+  ["F10 with screen", '<span class="bad">Risky</span>', "Claude once changed meaning from screen context (\"it\" became \"the installer\"); a fidelity guard is next"],
+  ["F8 and actions", '<span class="risk">Medium</span>', "Right action 7 of 7 times in tests; not yet used for real"],
+  ["Meeting notes", '<span class="risk">Barely tested</span>', "One short test; a one-hour meeting hasn't run yet"],
+  ["Automated tests", '<span class="ok">149 passing</span>', "Including tests that drive real windows"],
+]);
+
+/* ---------------- speed ---------------- */
+const bars = [
+  ["Short, no Claude", 1.8, [["Stop mic", .1, "#9aa0ae"], ["Whisper", 1.2, "#17a673"], ["Paste", .5, "#0e0f13"]]],
+  ["With Claude (seen)", 2.3, [["Stop mic", .1, "#9aa0ae"], ["Whisper", 1.2, "#17a673"], ["Claude", 1.0, "#3d5afe"]]],
+  ["With live Whisper", 1.6, [["Stop mic", .1, "#9aa0ae"], ["Whisper tail", .5, "#17a673"], ["Claude", 1.0, "#3d5afe"]]],
+  ["Goal", 1.5, [["feels instant", 1.5, "#c4c8d6"]]],
+];
+const max = 2.4;
+$("#bars").innerHTML = bars.map(([n, t, s]) => `<div class="row"><span>${esc(n)}</span><div class="track">${s.map(([l, v, c]) => `<div class="seg" style="width:${v / max * 100}%;background:${c}" title="${esc(l)} ${v}s">${esc(l)}</div>`).join("")}</div><span class="tot">${t} s</span></div>`).join("")
+  + `<p class="muted">"With live Whisper" is the expected result now that sentences are written down while you talk; it hasn't been measured on your own dictations yet.</p>`;
+}
+</script>
+</body>
+</html>
