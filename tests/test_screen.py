@@ -6,7 +6,7 @@ import tkinter as tk
 import pytest
 from PIL import Image, ImageGrab
 
-from _desktop import new_window
+from _desktop import new_window, take_focus
 from heyjet import screen
 
 desktop = pytest.mark.skipif(not os.environ.get("HEYJET_DESKTOP_TESTS"),
@@ -30,7 +30,7 @@ def _colored_window(color):
     root.configure(bg=color)
     root.attributes("-topmost", True)
     root.update()
-    root.focus_force()
+    take_focus(root)
     for _ in range(20):
         root.update()
         time.sleep(0.02)

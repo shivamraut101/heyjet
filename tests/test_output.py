@@ -10,7 +10,7 @@ import struct
 
 import pytest
 
-from _desktop import new_window
+from _desktop import new_window, take_focus
 from heyjet import win32
 from heyjet.output import paste, read_selection
 
@@ -27,9 +27,7 @@ def _window():
     e = tk.Entry(root, width=60)
     e.pack()
     root.update()
-    root.focus_force()
-    e.focus_force()
-    root.update()
+    take_focus(root, e)
     return root, e
 
 
