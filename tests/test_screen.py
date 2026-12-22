@@ -82,7 +82,7 @@ def test_desktop_capture_blacks_out_denied_windows():
         time.sleep(0.02)
     try:
         img, rules = screen.capture_desktop(DEFAULTS["deny_list"])
-        l, t, r, b = screen.foreground().rect
+        l, t, r, b = next(w.rect for w in screen.visible_windows() if w.title == "Bitwarden - test vault")
         vx, vy, _, _ = screen.virtual_screen()
         assert "bitwarden" in rules
         assert img.convert("RGB").getpixel(((l + r) // 2 - vx, (t + b) // 2 - vy)) == (0, 0, 0)
