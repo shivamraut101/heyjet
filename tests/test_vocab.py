@@ -56,3 +56,10 @@ def test_short_sentences_still_learn():
 def test_changes_of_meaning_are_not_learned_as_mishearings():
     assert learn_from_edit("see you at five", "meet at 6") == []
     assert learn_from_edit("I said teh thing", "I said the thing") == [("teh", "the")]
+
+
+def test_a_fix_never_fires_on_text_that_is_already_right():
+    reps = {"jet": "Jet brains", "teh": "the"}
+    assert apply("I use Jet brains daily", reps) == "I use Jet brains daily"   # was "Jet brains brains"
+    assert apply("I use jet daily", reps) == "I use Jet brains daily"
+    assert apply(apply("teh jet", reps), reps) == "the Jet brains"

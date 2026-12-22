@@ -50,7 +50,7 @@ def parse_reply(text: str) -> tuple[str, dict | None]:
         return text, None
     say = str(d.get("say") or "").strip()
     a = d.get("action")
-    if not isinstance(a, dict) or a.get("type") not in SPEC:
+    if not isinstance(a, dict) or not isinstance(a.get("type"), str) or a["type"] not in SPEC:
         return say, None
     fields = SPEC[a["type"]]
     if not all(isinstance(a.get(f), str) and a[f].strip() for f in fields):
