@@ -102,7 +102,32 @@ def capture_window(hwnd: int) -> Image.Image:
                         vis[2] - full.left, vis[3] - full.top))
         if img.getextrema() != ((0, 0), (0, 0), (0, 0)):
             return img
-    return ImageGrab.grab(bbox=vis, all_screens=True)
+    return grab_rect_masked(hwnd, vis)
+
+
+def grab_rect_masked(hwnd: int, rect: tuple[int, int, int, int]) -> Image.Image:
+    """Grab a window's screen rectangle with every window stacked above it blacked out,
+    so popups, toasts or another app's content covering it never leak into the capture."""
+    l, t, r, b = rect
+    above = [(w.rect[0] - l, w.rect[1] - t, w.rect[2] - l, w.rect[3] - t)
+             for w in _windows_above(hwnd)]
+    return privacy.mask(ImageGrab.grab(bbox=rect, all_screens=True), above)
+
+
+def _windows_above(hwnd: int) -> list["Target"]:
+    """Visible windows higher in the z-order than `hwnd` (EnumWindows walks top to bottom).
+    Windows already excluded from capture (our pill and border) are skipped."""
+    out: list[Target] = []
+
+    def cb(h, _):
+        if h == hwnd:
+            return False
+        if (user32.IsWindowVisible(h) and not user32.IsIconic(h) and not win32.is_cloaked(h)
+                and not _excluded_from_capture(h)):
+            out.append(Target(h, "", "", win32.window_rect(h)))
+        return True
+    user32.EnumWindows(EnumWindowsProc(cb), 0)
+    return out
 
 
 SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN, SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN = 76, 77, 78, 79
@@ -122,11 +147,10 @@ def visible_windows() -> list[Target]:
     out: list[Target] = []
 
     def cb(hwnd, _):
+        # untitled windows count too: a password manager's mini window may have no title
         if user32.IsWindowVisible(hwnd) and not user32.IsIconic(hwnd) and not win32.is_cloaked(hwnd):
-            title = win32.window_title(hwnd)
-            if title:
-                out.append(Target(hwnd, title, win32.process_name(win32.window_pid(hwnd)),
-                                  win32.window_rect(hwnd)))
+            out.append(Target(hwnd, win32.window_title(hwnd), win32.process_name(win32.window_pid(hwnd)),
+                              win32.window_rect(hwnd)))
         return True
     user32.EnumWindows(EnumWindowsProc(cb), 0)
     return out
@@ -168,6 +192,7 @@ user32.SetWindowPos.argtypes = (w.HWND, w.HWND, ctypes.c_int, ctypes.c_int, ctyp
 user32.ShowWindow.argtypes = (w.HWND, ctypes.c_int)
 user32.SetLayeredWindowAttributes.argtypes = (w.HWND, w.COLORREF, w.BYTE, w.DWORD)
 user32.SetWindowDisplayAffinity.argtypes = (w.HWND, w.DWORD)
+user32.GetWindowDisplayAffinity.argtypes = (w.HWND, ctypes.POINTER(w.DWORD))
 user32.PostThreadMessageW.argtypes = (w.DWORD, w.UINT, w.WPARAM, w.LPARAM)
 kernel32.GetModuleHandleW.argtypes = (w.LPCWSTR,)
 kernel32.GetModuleHandleW.restype = w.HMODULE
@@ -190,6 +215,11 @@ LWA_ALPHA = 2
 WM_QUIT = 0x12
 BORDER_COLOR = 0x00303BFF  # COLORREF is 0x00BBGGRR -> #FF3B30
 THICKNESS = 4
+
+
+def _excluded_from_capture(hwnd: int) -> bool:
+    v = w.DWORD()
+    return bool(user32.GetWindowDisplayAffinity(hwnd, ctypes.byref(v))) and v.value == WDA_EXCLUDEFROMCAPTURE
 
 
 def exclude_from_capture(hwnd: int) -> bool:
