@@ -38,6 +38,33 @@ def set_app_id() -> None:
     ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID(APP_ID)
 
 
+START_MENU_LINK = Path(os.environ.get("APPDATA", "")) / "Microsoft/Windows/Start Menu/Programs/heyjet.lnk"
+
+
+def shortcut_spec() -> tuple[str, str, str, str]:
+    """(target, arguments, working folder, icon) for a shortcut that opens this copy of heyjet."""
+    if getattr(sys, "frozen", False):  # heyjet.exe
+        exe = Path(sys.executable)
+        return str(exe), "--open", str(exe.parent), str(exe)
+    root = Path(__file__).resolve().parent.parent
+    return (str(Path(sys.executable).with_name("pythonw.exe")), "-m heyjet --open", str(root),
+            str(Path(__file__).resolve().parent / "ui" / "heyjet.ico"))
+
+
+def ensure_start_menu_shortcut() -> None:
+    """So heyjet shows up in Windows search, however it was started (installer, exe, source)."""
+    if START_MENU_LINK.exists():
+        return
+    import subprocess
+    target, args, cwd, icon = shortcut_spec()
+    q = lambda v: "'" + v.replace("'", "''") + "'"  # noqa: E731  PowerShell single-quoted string
+    script = (f"$s=(New-Object -ComObject WScript.Shell).CreateShortcut({q(str(START_MENU_LINK))});"
+              f"$s.TargetPath={q(target)};$s.Arguments={q(args)};$s.WorkingDirectory={q(cwd)};"
+              f"$s.IconLocation={q(icon)};$s.Description='Hold a key and talk';$s.Save()")
+    subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-Command", script],
+                   creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0), timeout=20, check=False)
+
+
 def selftest() -> int:
     """Load every heavy part once and report; used to check a packaged build (heyjet.exe --selftest)."""
     checks = {}
@@ -335,6 +362,7 @@ def main() -> None:
             pystray.MenuItem("Quit", quit_all)))
         tray.run_detached()
         threading.Thread(target=load_models, daemon=True).start()
+        threading.Thread(target=ensure_start_menu_shortcut, daemon=True).start()
         first_run = not store.SETTINGS.exists()
         if first_run:
             store.save_settings(app.settings)

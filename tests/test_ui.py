@@ -72,3 +72,13 @@ def test_a_second_launch_asks_the_running_heyjet_to_open_its_window():
     finally:
         stop()
     assert request_open(name="Local\\heyjet-nobody-listening") is False
+
+
+def test_start_menu_shortcut_runs_heyjet_from_where_it_is():
+    import sys
+    from pathlib import Path
+    from heyjet.__main__ import shortcut_spec
+    target, args, cwd, icon = shortcut_spec()
+    assert Path(target).name.lower() in ("pythonw.exe", "heyjet.exe")
+    assert "--open" in args and (getattr(sys, "frozen", False) or "-m heyjet" in args)
+    assert (Path(cwd) / "heyjet" / "__main__.py").exists() and icon.endswith("heyjet.ico")
