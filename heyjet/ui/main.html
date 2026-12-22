@@ -75,6 +75,12 @@
   .key b { display: block; font-weight: 600; }
   .key p { margin: 2px 0 0; color: var(--muted); font-size: 13px; line-height: 1.45; }
 
+  .meet { display: flex; align-items: center; gap: 16px; margin: 30px 0 0; padding: 14px 16px; border: 1px solid var(--line); border-radius: var(--radius); }
+  .meet > div { flex: 1; }
+  .meet b { display: block; font-weight: 600; }
+  .meet span { color: var(--muted); font-size: 13px; }
+  .meet.on { border-color: var(--seeing); }
+  .meet.on b::before { content: ""; display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--seeing); margin-right: 8px; vertical-align: 1px; animation: blink 1.2s ease-in-out infinite; }
   .summary { margin: 30px 0 0; padding: 14px 0; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); color: var(--muted); }
   .summary strong { color: var(--ink); font-weight: 600; }
 
@@ -194,6 +200,10 @@
     <h1>Hold a key and talk.</h1>
     <p class="lede">heyjet types what you say into whatever app you're in, can look at your screen when you ask it to, and answers out loud. Click a key to change it.</p>
     <div class="keys" id="keys"></div>
+    <div class="meet" id="meet">
+      <div><b id="meet-title">Meeting notes</b><span id="meet-sub"></span></div>
+      <button class="btn primary" id="meet-btn" type="button">Start</button>
+    </div>
     <p class="summary" id="summary"></p>
 
     <div class="tools">
@@ -534,12 +544,36 @@ async function loadPrivacy() {
   }
 }
 
+/* ---------- meeting notes ---------- */
+let meetClock = null;
+function renderMeeting(m) {
+  const box = $("#meet"), btn = $("#meet-btn"), sub = $("#meet-sub"), title = $("#meet-title");
+  clearInterval(meetClock);
+  box.classList.toggle("on", !!m.on);
+  btn.disabled = !!m.writing;
+  if (m.on) {
+    btn.textContent = "Stop and write notes";
+    const tick = () => { const s = Math.max(0, Math.floor(Date.now() / 1000 - m.since)); title.textContent = `Recording · ${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`; };
+    tick(); meetClock = setInterval(tick, 1000);
+    sub.textContent = "Your mic is “Me”; everything your PC plays is “Others”. Wear headphones so they don't mix.";
+  } else if (m.writing) {
+    title.textContent = "Writing your notes…"; btn.textContent = "Stop and write notes";
+    sub.textContent = "Claude is summarising the meeting. The note opens when it's ready.";
+  } else {
+    title.textContent = "Meeting notes"; btn.textContent = "Start";
+    sub.textContent = m.last ? "Saved to Documents › heyjet notes. Start another whenever you like."
+      : "Records you and the call, then Claude writes a summary, decisions and action items. Tell people you're recording.";
+  }
+  btn.onclick = () => api.meeting(!m.on);
+}
+
 /* ---------- events from Python ---------- */
 window.heyjetEvent = (name, data) => {
   if (name === "status") setStatus(data);
   if (name === "micLevel") $("#meter").style.width = Math.round(data * 100) + "%";
   if (name === "micError") { const e = $("#mic-error"); e.hidden = false; e.textContent = "Can't open this microphone: " + data; }
   if (name === "historyChanged" && page === "home") loadHistory();
+  if (name === "meeting") renderMeeting(data);
   if (name === "settingsChanged") api.get_settings().then((s) => { S = s; renderWords(); });
   if (name === "paused") $("#pause").setAttribute("aria-checked", String(data));
   if (name === "keyCaptured") {
@@ -561,6 +595,7 @@ window.addEventListener("pywebviewready", async () => {
   api = window.pywebview.api;
   S = await api.get_settings();
   renderKeys(); bindSettings(); loadMics();
+  renderMeeting(await api.get_meeting());
   setStatus(await api.get_status());
   $$("nav a").forEach((a) => (a.onclick = () => show(a.dataset.page)));
   $("#search").oninput = renderHistory;

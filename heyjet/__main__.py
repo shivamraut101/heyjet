@@ -143,7 +143,7 @@ def main() -> None:
         hotkeys.set_enabled(not paused)  # paused keys reach apps again (F9/F10 are debugger keys)
         if tray:
             from .ui import tray_icon_image
-            tray.icon = tray_icon_image(paused)
+            tray.icon = tray_icon_image(paused, recording=bool(meeting["m"]))
         ui.push_main("paused", paused)
 
     ui.on_settings = on_settings
@@ -154,7 +154,53 @@ def main() -> None:
     ui.on_pause = on_pause
     ui.on_confirm = app.confirm
 
+    meeting = {"m": None}
+
+    def push_meeting(**st):
+        ui.meeting_status = st
+        ui.push_main("meeting", st)
+        if tray:
+            from .ui import tray_icon_image
+            tray.icon = tray_icon_image(app.paused, recording=st.get("on", False))
+            tray.title = "heyjet: recording a meeting" if st.get("on") else "heyjet"
+
+    def on_meeting(on):
+        from .meeting import Meeting
+        if on and not meeting["m"]:
+            m = Meeting(app.transcriber, brain, language=app.settings.get("language", "auto"),
+                        mic_name=app.settings.get("microphone", ""))
+            m.start()
+            meeting["m"] = m
+            push_meeting(on=True, since=m.started_at.timestamp())
+            ui.state("notice", text="Recording meeting notes. Stop from the tray or heyjet.")
+        elif not on and meeting["m"]:
+            m, meeting["m"] = meeting["m"], None
+            push_meeting(on=False, writing=True)
+
+            def finish():
+                ui.state("thinking", mode="notes")
+                try:
+                    path = m.stop()
+                except Exception as e:
+                    ui.state("error", text=f"Couldn't save meeting notes: {e}"[:160])
+                    path = None
+                else:
+                    if path:
+                        ui.state("done", mode="notes", text=f"Meeting notes saved: {path.name}", ms=0)
+                    else:
+                        ui.state("notice", text="Nothing was said, so no notes were saved")
+                push_meeting(on=False, last=str(path) if path else "")
+            threading.Thread(target=finish, daemon=True).start()
+
+    ui.on_meeting = on_meeting
+
     def quit_all(*_):
+        if meeting["m"]:  # never lose a meeting: write its transcript before quitting
+            m, meeting["m"] = meeting["m"], None
+            try:
+                m.stop(summarize=False)
+            except Exception:
+                pass
         for fn in (hotkeys.stop, voice.close, brain.close, border.close):
             try:
                 fn()
@@ -173,6 +219,8 @@ def main() -> None:
         brain.warm()
         tray = pystray.Icon("heyjet", tray_icon_image(), "heyjet", menu=pystray.Menu(
             pystray.MenuItem("Open heyjet", lambda *_: ui.open_main(), default=True),
+            pystray.MenuItem(lambda item: "Stop meeting notes" if meeting["m"] else "Start meeting notes",
+                             lambda *_: on_meeting(not meeting["m"])),
             pystray.MenuItem("Pause keys", lambda *_: on_pause(not app.paused),
                              checked=lambda item: app.paused),
             pystray.Menu.SEPARATOR,

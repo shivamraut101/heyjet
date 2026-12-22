@@ -76,6 +76,20 @@ Question:
 {text}
 >>>"""
 
+NOTES = """Below is the transcript of a meeting the user recorded. "Me" is the user; "Others" is everyone else on the call, on one combined audio track, so different people are not told apart. The transcript is machine-made and may have errors.
+Write the meeting notes in Markdown with these sections, leaving out any that would be empty:
+## Summary
+3 to 6 sentences.
+## Decisions
+## Action items
+"- [ ] who: what (by when)" per item; who is "Me", "Others" or a name said in the meeting.
+## Open questions
+Use only what is in the transcript. Write in the language the meeting was mostly held in (Hindi in Roman letters if it was Hinglish).
+Transcript:
+<<<
+{text}
+>>>"""
+
 FILLERS = ("um", "umm", "uh", "uhh", "er", "erm", "hmm", "like", "you know", "i mean",
            "basically", "actually", "no wait", "wait no", "scratch that", "sorry", "i meant")
 _FILLER_RE = re.compile(r"\b(" + "|".join(re.escape(f) for f in FILLERS) + r")\b", re.I)
@@ -113,7 +127,9 @@ def build_message(mode: str, text: str, app: str, image_jpeg: bytes | None = Non
                   vocabulary=(), document: tuple[str, str] | None = None) -> dict:
     vocab = ("\n- Spell these words exactly like this when they occur: " + ", ".join(vocabulary)) if vocabulary else ""
     script_name = "Devanagari" if script == "devanagari" else "Roman (Latin letters, Hinglish)"
-    if mode == "ask":
+    if mode == "notes":
+        prompt = NOTES.format(text=text)
+    elif mode == "ask":
         ctx = ""
         if context:
             ctx = "\n- Earlier in this conversation:\n" + "\n".join(

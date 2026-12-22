@@ -149,6 +149,9 @@ class Api:
     def get_status(self):
         return self._ui.status
 
+    def get_meeting(self):
+        return self._ui.meeting_status
+
     def list_microphones(self):
         from .audio import list_microphones
         try:
@@ -168,6 +171,10 @@ class Api:
         if self._ui.on_mic_test:
             self._ui.on_mic_test(bool(on))
 
+    def meeting(self, on):
+        if self._ui.on_meeting:
+            self._ui.on_meeting(bool(on))
+
     def set_paused(self, paused):
         if self._ui.on_pause:
             self._ui.on_pause(bool(paused))
@@ -184,7 +191,8 @@ class Ui:
     def __init__(self):
         self.api = Api(self)
         self.on_settings = self.on_capture_key = self.on_test_voice = None
-        self.on_mic_test = self.on_pause = self.on_confirm = None
+        self.on_mic_test = self.on_pause = self.on_confirm = self.on_meeting = None
+        self.meeting_status = {"on": False}
         self.status = {"stage": "starting", "detail": "Loading speech models…"}
         self._pill_hwnd = 0
         self._pill_visible = False
@@ -338,12 +346,15 @@ class Ui:
                 pass
 
 
-def tray_icon_image(paused: bool = False):
-    """A 64 px jet mark: ink disc with an upward ultramarine chevron (grey when paused)."""
+def tray_icon_image(paused: bool = False, recording: bool = False):
+    """A 64 px jet mark: ink disc with an upward ultramarine chevron (grey when paused),
+    with a red dot while a meeting is being recorded."""
     from PIL import Image, ImageDraw
     img = Image.new("RGBA", (64, 64), (0, 0, 0, 0))
     d = ImageDraw.Draw(img)
     d.ellipse((2, 2, 62, 62), fill=(24, 32, 47, 255))
     color = (154, 163, 181, 255) if paused else (163, 173, 255, 255)
     d.polygon([(32, 13), (49, 47), (32, 39), (15, 47)], fill=color)
+    if recording:
+        d.ellipse((40, 0, 64, 24), fill=(255, 59, 48, 255), outline=(255, 255, 255, 255), width=3)
     return img

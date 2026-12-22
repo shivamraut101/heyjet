@@ -101,3 +101,9 @@ def test_ask_can_carry_a_document():
     from heyjet.brain import build_message
     prompt = build_message("ask", "when do we ship?", "Edge", document=("notes.md", "Ship on 3rd."))["message"]["content"][-1]["text"]
     assert "notes.md" in prompt and "Ship on 3rd." in prompt
+
+
+def test_notes_prompt_carries_the_transcript():
+    from heyjet.brain import build_message
+    prompt = build_message("notes", "[00:01] Me: ship Friday", "meeting")["message"]["content"][-1]["text"]
+    assert "[00:01] Me: ship Friday" in prompt and "Action items" in prompt

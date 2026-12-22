@@ -37,6 +37,7 @@ class Transcriber:
         self.model_name = model
         self._model = None
         self._lock = threading.Lock()
+        self._busy = threading.Lock()  # one transcription at a time (dictation and meeting notes share the model)
 
     def load(self):
         with self._lock:
@@ -54,6 +55,10 @@ class Transcriber:
         if not is_speech(audio):
             return "", ""
         model = self.load()
+        with self._busy:
+            return self._transcribe(model, audio, language, vocabulary)
+
+    def _transcribe(self, model, audio, language, vocabulary) -> tuple[str, str]:
         if language == "auto":
             language = pick_language(model.detect_language(audio)[2])
         segments, info = model.transcribe(
