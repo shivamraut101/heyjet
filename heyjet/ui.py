@@ -34,7 +34,7 @@ class MONITORINFO(ctypes.Structure):
 
 
 u.GetMonitorInfoW.argtypes = (w.HMONITOR, ctypes.POINTER(MONITORINFO))
-GWL_EXSTYLE, WS_EX_TOOLWINDOW = -20, 0x80
+GWL_EXSTYLE, WS_EX_TOOLWINDOW, WS_EX_APPWINDOW = -20, 0x80, 0x40000
 u.GetWindowLongW.argtypes = (w.HWND, ctypes.c_int)
 u.SetWindowLongW.argtypes = (w.HWND, ctypes.c_int, ctypes.c_long)
 SWP_NOACTIVATE, SWP_SHOWWINDOW = 0x10, 0x40
@@ -229,7 +229,11 @@ class Ui:
             self._pill_hwnd = u.FindWindowW(None, PILL_TITLE) or 0
             if self._pill_hwnd:
                 ex = u.GetWindowLongW(self._pill_hwnd, GWL_EXSTYLE)
-                u.SetWindowLongW(self._pill_hwnd, GWL_EXSTYLE, ex | WS_EX_TOOLWINDOW)  # no taskbar button
+                # no taskbar button: WinForms also sets APPWINDOW, which would force one anyway
+                u.SetWindowLongW(self._pill_hwnd, GWL_EXSTYLE, (ex | WS_EX_TOOLWINDOW) & ~WS_EX_APPWINDOW)
+                # the taskbar only notices the new style when the window is shown again
+                u.ShowWindow(self._pill_hwnd, 0)  # SW_HIDE
+                u.ShowWindow(self._pill_hwnd, 4)  # SW_SHOWNOACTIVATE
                 pref = w.DWORD(2)  # DWMWCP_ROUND: Windows 11 anti-aliased corners
                 win32.dwmapi.DwmSetWindowAttribute(self._pill_hwnd, 33, ctypes.byref(pref), 4)
                 if not os.environ.get("HEYJET_SHOW_IN_CAPTURE"):  # for README screenshots only

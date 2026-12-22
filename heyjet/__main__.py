@@ -26,6 +26,15 @@ def set_start_with_windows(on: bool) -> None:
         STARTUP_FILE.unlink(missing_ok=True)
 
 
+APP_ID = "heyjet.heyjet"
+
+
+def set_app_id() -> None:
+    """Our own taskbar identity: without it Windows groups the window under pythonw.exe and
+    shows Python's icon instead of ours."""
+    ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID(APP_ID)
+
+
 def single_instance() -> bool:
     k = ctypes.WinDLL("kernel32", use_last_error=True)
     k.CreateMutexW.restype = ctypes.c_void_p
@@ -67,6 +76,7 @@ def main() -> None:
         store.DATA_DIR.mkdir(parents=True, exist_ok=True)
         sys.stderr = open(store.DATA_DIR / "heyjet.log", "a", encoding="utf-8", buffering=1)
 
+    set_app_id()
     if not args.demo_pill and not single_instance():
         ctypes.windll.user32.MessageBoxW(None, "heyjet is already running — look for it in the tray.",
                                          "heyjet", 0x40)
