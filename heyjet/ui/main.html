@@ -4,19 +4,23 @@
 <meta charset="utf-8">
 <title>heyjet</title>
 <style>
+  @font-face { font-family: "Nunito"; src: url("fonts/Nunito.ttf") format("truetype"); font-weight: 200 1000; font-display: swap; }
   :root {
-    --sky: #eef1f4;
+    /* heyjet brand: plum ink, honey highlight, grape for things you click, red only for "seeing" */
+    --sky: #f6f1fa;
     --surface: #ffffff;
-    --ink: #18202f;
-    --muted: #667085;
-    --faint: #98a2b3;
-    --line: #dde2e9;
-    --cap-edge: #cfd6df;
-    --jet: #3346ff;
-    --jet-wash: #eceeff;
+    --ink: #2a1e3b;
+    --muted: #6b6178;
+    --faint: #a59cb3;
+    --line: #ebe4f2;
+    --cap-edge: #dacfe7;
+    --jet: #6b46c1;
+    --jet-wash: #f1eafb;
+    --honey: #ffc24b;
     --seeing: #ff3b30;
     --warn: #b54708;
-    --radius: 8px;
+    --radius: 14px;
+    --round: "Nunito", "Segoe UI Variable Display", "Segoe UI", sans-serif;
     font-family: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
     font-size: 14px; line-height: 1.5; color: var(--ink);
     font-variant-numeric: tabular-nums;
@@ -24,21 +28,21 @@
   * { box-sizing: border-box; }
   html, body { margin: 0; height: 100%; background: var(--sky); }
   body { display: grid; grid-template-columns: 208px 1fr; overflow: hidden; }
-  h1, h2, h3 { font-family: "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif; margin: 0; font-weight: 600; }
+  h1, h2, h3 { font-family: var(--round); margin: 0; font-weight: 800; }
   button, input, select, textarea { font: inherit; color: inherit; }
   :focus-visible { outline: 2px solid var(--jet); outline-offset: 2px; }
   [hidden] { display: none !important; }
   ::-webkit-scrollbar { width: 10px; }
-  ::-webkit-scrollbar-thumb { background: #cfd6df; border-radius: 5px; border: 3px solid var(--surface); }
+  ::-webkit-scrollbar-thumb { background: var(--cap-edge); border-radius: 5px; border: 3px solid var(--surface); }
   ::-webkit-scrollbar-track { background: transparent; }
 
   /* rail */
   nav { display: flex; flex-direction: column; padding: 20px 12px 16px; gap: 2px; }
-  .mark { display: flex; align-items: center; gap: 9px; padding: 4px 10px 22px; font-family: "Segoe UI Variable Display", "Segoe UI", sans-serif; font-size: 19px; font-weight: 600; letter-spacing: -0.01em; }
+  .mark { display: flex; align-items: center; gap: 10px; padding: 4px 10px 22px; font-family: var(--round); font-size: 22px; font-weight: 900; letter-spacing: -0.01em; color: var(--ink); }
   .mark svg { flex: none; }
-  nav a { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-radius: 6px; color: var(--ink); text-decoration: none; cursor: pointer; }
-  nav a:hover { background: rgba(24, 32, 47, 0.05); }
-  nav a[aria-current="page"] { background: var(--surface); box-shadow: 0 0 0 1px var(--line); font-weight: 600; }
+  nav a { display: flex; align-items: center; gap: 10px; padding: 9px 12px; border-radius: 12px; font-family: var(--round); font-weight: 700; font-size: 14.5px; color: var(--ink); text-decoration: none; cursor: pointer; }
+  nav a:hover { background: rgba(42, 30, 59, 0.05); }
+  nav a[aria-current="page"] { background: var(--surface); box-shadow: 0 1px 0 var(--cap-edge), 0 0 0 1px var(--line); font-weight: 800; }
   nav a svg { color: var(--muted); }
   nav a[aria-current="page"] svg { color: var(--jet); }
   .rail-foot { margin-top: auto; padding: 10px; display: grid; gap: 10px; font-size: 12.5px; color: var(--muted); }
@@ -52,43 +56,43 @@
   /* content */
   main { background: var(--surface); border-left: 1px solid var(--line); overflow-y: auto; }
   section.page { max-width: 820px; padding: 36px 44px 60px; }
-  .page h1 { font-size: 30px; letter-spacing: -0.015em; line-height: 1.2; }
+  .page h1 { font-size: 34px; letter-spacing: -0.015em; line-height: 1.15; }
   .lede { color: var(--muted); margin: 6px 0 0; max-width: 60ch; }
-  h2 { font-size: 17px; margin: 36px 0 4px; }
+  h2 { font-size: 19px; margin: 36px 0 4px; }
   h2 + .sub { color: var(--muted); margin: 0 0 12px; font-size: 13px; }
 
   /* keycaps */
   .keys { display: grid; grid-template-columns: repeat(4, 1fr); gap: 16px; margin: 28px 0 8px; }
   .key { display: grid; gap: 10px; align-content: start; }
   .cap {
-    position: relative; width: 72px; height: 60px; border-radius: 10px;
+    position: relative; width: 74px; height: 62px; border-radius: 16px;
     background: var(--surface); border: 1px solid var(--cap-edge);
     box-shadow: 0 3px 0 var(--cap-edge);
     display: grid; place-items: center; cursor: pointer;
-    font-family: "Segoe UI Variable Display", "Segoe UI", sans-serif; font-size: 18px; font-weight: 600;
+    font-family: var(--round); font-size: 20px; font-weight: 800; color: var(--ink);
     transition: transform 80ms ease, box-shadow 80ms ease;
   }
   .cap.wide { width: auto; min-width: 72px; padding: 0 14px; font-size: 15px; }
   .cap:active { transform: translateY(2px); box-shadow: 0 1px 0 var(--cap-edge); }
-  .cap.listening { border-color: var(--jet); box-shadow: 0 3px 0 var(--jet); color: var(--jet); font-size: 12px; font-weight: 500; }
+  .cap.listening { border-color: var(--honey); box-shadow: 0 3px 0 #e8a83a; background: #fff8e8; color: var(--ink); font-size: 12px; font-weight: 500; }
   .cap .eye { position: absolute; top: 6px; right: 7px; width: 7px; height: 7px; border-radius: 50%; background: var(--seeing); }
-  .key b { display: block; font-weight: 600; }
+  .key b { display: block; font-family: var(--round); font-weight: 800; font-size: 15px; }
   .key p { margin: 2px 0 0; color: var(--muted); font-size: 13px; line-height: 1.45; }
 
-  .meet { display: flex; align-items: center; gap: 16px; margin: 30px 0 0; padding: 14px 16px; border: 1px solid var(--line); border-radius: var(--radius); }
+  .meet { display: flex; align-items: center; gap: 16px; margin: 30px 0 0; padding: 16px 18px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--sky); }
   .meet > div { flex: 1; }
   .meet b { display: block; font-weight: 600; }
   .meet span { color: var(--muted); font-size: 13px; }
-  .meet.on { border-color: var(--seeing); }
+  .meet.on { border-color: var(--seeing); background: #fff5f4; }
   .meet.on b::before { content: ""; display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--seeing); margin-right: 8px; vertical-align: 1px; animation: blink 1.2s ease-in-out infinite; }
   .summary { margin: 30px 0 0; padding: 14px 0; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); color: var(--muted); }
-  .summary strong { color: var(--ink); font-weight: 600; }
+  .summary strong { color: var(--ink); font-weight: 700; background: linear-gradient(transparent 62%, #ffe3a3 62%); }
 
   /* history */
   .tools { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 36px; }
   .tools h2 { margin: 0; }
   input[type="search"], input[type="text"], select, textarea {
-    border: 1px solid var(--line); border-radius: 6px; background: var(--surface); padding: 6px 10px; min-height: 32px;
+    border: 1px solid var(--cap-edge); border-radius: 10px; background: var(--surface); padding: 6px 10px; min-height: 32px;
   }
   input[type="search"] { width: 240px; }
   ul.history { list-style: none; margin: 10px 0 0; padding: 0; }
@@ -98,7 +102,7 @@
   .entry-q { color: var(--muted); font-size: 13px; }
   .meta { color: var(--faint); font-size: 12.5px; margin-top: 3px; display: flex; gap: 12px; flex-wrap: wrap; }
   .meta .saw { color: var(--seeing); }
-  .copy { opacity: 0; align-self: start; border: 1px solid var(--line); background: var(--surface); border-radius: 6px; padding: 3px 10px; font-size: 12.5px; cursor: pointer; }
+  .copy { opacity: 0; align-self: start; border: 1px solid var(--line); background: var(--surface); border-radius: 8px; padding: 3px 10px; font-size: 12.5px; cursor: pointer; }
   li:hover .copy, .copy:focus-visible { opacity: 1; }
   .acts { display: flex; gap: 6px; align-self: start; }
   .editing .copy { opacity: 1; }
@@ -113,20 +117,22 @@
   .rows { border-top: 1px solid var(--line); }
   .row { display: grid; grid-template-columns: 1fr minmax(220px, 300px); gap: 24px; align-items: center; padding: 14px 0; border-bottom: 1px solid var(--line); }
   .row > div:first-child b { font-weight: 600; display: block; }
+  .meet b, .promises b { font-family: var(--round); font-weight: 800; }
   .row > div:first-child span { color: var(--muted); font-size: 13px; }
   .row .ctl { display: flex; justify-content: flex-end; align-items: center; gap: 10px; }
   .row select, .row input[type="text"] { width: 100%; }
   .row.stack { grid-template-columns: 1fr; }
-  .seg { display: inline-flex; border: 1px solid var(--line); border-radius: 7px; padding: 2px; background: var(--sky); }
-  .seg button { border: 0; background: transparent; padding: 4px 12px; border-radius: 5px; cursor: pointer; white-space: nowrap; }
+  .seg { display: inline-flex; border: 1px solid var(--line); border-radius: 12px; padding: 2px; background: var(--sky); }
+  .seg button { border: 0; background: transparent; padding: 5px 13px; border-radius: 9px; cursor: pointer; white-space: nowrap; }
   .seg button[aria-pressed="true"] { background: var(--surface); box-shadow: 0 0 0 1px var(--line); font-weight: 600; }
   .switch { position: relative; width: 40px; height: 22px; border-radius: 11px; border: 0; background: var(--cap-edge); cursor: pointer; flex: none; transition: background 120ms; }
   .switch::after { content: ""; position: absolute; top: 3px; left: 3px; width: 16px; height: 16px; border-radius: 50%; background: #fff; transition: transform 120ms; }
   .switch[aria-checked="true"] { background: var(--jet); }
   .switch[aria-checked="true"]::after { transform: translateX(18px); }
-  .btn { border: 1px solid var(--line); background: var(--surface); border-radius: 6px; padding: 5px 14px; cursor: pointer; white-space: nowrap; }
+  .btn { border: 1px solid var(--cap-edge); background: var(--surface); border-radius: 10px; padding: 6px 16px; font-weight: 600; cursor: pointer; white-space: nowrap; }
   .btn:hover { border-color: var(--cap-edge); background: var(--sky); }
   .btn.primary { background: var(--ink); color: #fff; border-color: var(--ink); }
+  .btn.primary:hover { background: #3b2b52; border-color: #3b2b52; }
   .btn.danger { color: #b42318; }
   .meter { width: 100%; height: 6px; border-radius: 3px; background: var(--sky); overflow: hidden; margin-top: 8px; }
   .meter i { display: block; height: 100%; width: 0; background: var(--jet); transition: width 60ms linear; }
@@ -144,9 +150,9 @@
 
   /* privacy */
   .frame-demo { display: grid; grid-template-columns: 140px 1fr; gap: 24px; align-items: center; margin: 26px 0 6px; }
-  .frame-demo .win { height: 92px; border-radius: 6px; background: var(--sky); border: 3px solid var(--seeing); position: relative; }
+  .frame-demo .win { height: 92px; border-radius: 10px; background: var(--sky); border: 3px solid var(--seeing); position: relative; }
   .frame-demo .win::before { content: ""; position: absolute; inset: 10px 12px auto; height: 8px; border-radius: 4px; background: var(--line); box-shadow: 0 16px 0 var(--line), 0 32px 0 #c4cad3; width: 70%; }
-  .frame-demo .win::after { content: ""; position: absolute; left: 12px; top: 58px; width: 46%; height: 10px; border-radius: 2px; background: var(--ink); }
+  .frame-demo .win::after { content: ""; position: absolute; left: 12px; top: 58px; width: 46%; height: 10px; border-radius: 3px; background: var(--ink); }
   .promises { margin: 18px 0 0; padding: 0; list-style: none; border-top: 1px solid var(--line); }
   .promises li { padding: 12px 0; border-bottom: 1px solid var(--line); display: grid; grid-template-columns: 200px 1fr; gap: 20px; }
   .promises b { font-weight: 600; }
@@ -173,7 +179,7 @@
 <body>
 <nav aria-label="heyjet">
   <div class="mark">
-    <svg width="22" height="22" viewBox="0 0 64 64" aria-hidden="true"><circle cx="32" cy="32" r="30" fill="#18202f"/><path d="M32 13l17 34-17-8-17 8z" fill="#a3adff"/></svg>
+    <svg xmlns="http://www.w3.org/2000/svg" width="28" height="28" viewBox="0 0 64 64" aria-hidden="true"><rect x="1" y="1" width="62" height="52" rx="16" fill="#2A1E3B"/><polygon points="9.0,46.0 8.0,63.0 25.0,52.0" fill="#2A1E3B"/><polygon points="43.5,14.5 20.1,24.7 30.2,28.6 33.3,38.7" fill="#FFC24B" stroke="#FFC24B" stroke-width="5" stroke-linejoin="round"/><g stroke="#C7B5E6" stroke-width="4" stroke-linecap="round"><line x1="25.5" y1="33.2" x2="20.9" y2="37.9"/><line x1="21.6" y1="30.1" x2="18.5" y2="33.2"/></g></svg>
     heyjet
   </div>
   <a data-page="home" aria-current="page">
@@ -198,7 +204,7 @@
   <!-- HOME -->
   <section class="page" id="home">
     <h1>Hold a key and talk.</h1>
-    <p class="lede">heyjet types what you say into whatever app you're in, can look at your screen when you ask it to, and answers out loud. Click a key to change it.</p>
+    <p class="lede">heyjet types what you say into any app, looks at your screen when you ask, answers out loud and takes your meeting notes.</p>
     <div class="keys" id="keys"></div>
     <div class="meet" id="meet">
       <div><b id="meet-title">Meeting notes</b><span id="meet-sub"></span></div>
@@ -305,8 +311,8 @@ let S = null, api = null, page = "home", history = [];
 
 const KEYS = {
   dictate: { name: "Dictate", what: "Hold, speak, release. Clean text lands where your cursor is." },
-  dictate_screen: { name: "Dictate with screen", what: "Same, but Claude reads the window you're in to get names and replies right.", eye: true },
-  ask: { name: "Ask", what: "Ask about what's on screen and hear the answer.", eye: true },
+  dictate_screen: { name: "Dictate with screen", what: "Claude reads the window you're in to get names and replies right. Select text first to rewrite it.", eye: true },
+  ask: { name: "Ask", what: "Ask about your screen, follow up, or ask it to open, find or save something.", eye: true },
   read: { name: "Read aloud", what: "Select text and tap. Tap again or press Esc to stop." },
 };
 const BROWSERS = ["google chrome", "microsoft edge", "mozilla firefox", "brave", "opera", "arc"];
@@ -337,6 +343,7 @@ function capButton(mode) {
   b.textContent = label;
   if (label.length > 3) b.classList.add("wide");
   b.setAttribute("aria-label", `${KEYS[mode].name}: ${label}. Click to change.`);
+  b.title = "Click to change this key";
   if (KEYS[mode].eye) { const e = document.createElement("span"); e.className = "eye"; e.title = "Can see your screen"; b.append(e); }
   b.onclick = () => {
     capturing = mode;
@@ -607,6 +614,7 @@ window.addEventListener("pywebviewready", async () => {
   $("#vocab-add").onsubmit = (e) => { e.preventDefault(); const v = $("#vocab-input").value.trim(); if (v && !S.vocabulary.some((w) => w.toLowerCase() === v.toLowerCase())) { S.vocabulary.push(v); renderWords(); save(); } $("#vocab-input").value = ""; };
   $("#deny-add").onsubmit = (e) => { e.preventDefault(); const v = $("#deny-input").value.trim(); if (v && !S.deny_list.includes(v)) { S.deny_list.push(v); renderDeny(); save(); } $("#deny-input").value = ""; };
   loadHistory();
+  document.activeElement?.blur();  // no focus ring on open; it appears once you use the keyboard
 });
 </script>
 </body>

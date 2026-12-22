@@ -202,11 +202,11 @@ class Ui:
         self.pill = webview.create_window(
             PILL_TITLE, url=str(UI_DIR / "pill.html"), js_api=self.api,
             width=240, height=44, frameless=True, easy_drag=False, shadow=True, focus=False,
-            on_top=True, background_color="#18202F", resizable=False, min_size=(40, 20),
+            on_top=True, background_color="#2A1E3B", resizable=False, min_size=(40, 20),
             x=OFFSCREEN, y=OFFSCREEN)  # WebView2 only paints while WinForms thinks it's shown: park it off-screen
         self.main = webview.create_window(
             "heyjet", url=str(UI_DIR / "main.html"), js_api=self.api, width=1000, height=680,
-            min_size=(760, 520), hidden=True, background_color="#EEF1F4")
+            min_size=(760, 520), hidden=True, background_color="#F6F1FA")
         self._prev_foreground = win32.foreground_hwnd()
         self.pill.events.shown += self._give_focus_back
         self.pill.events.loaded += lambda: (self._give_focus_back(), self._pill_ready.set())
@@ -310,7 +310,7 @@ class Ui:
         hwnd = u.FindWindowW(None, "heyjet")
         if not hwnd:
             return
-        for attr, value in ((20, 0), (35, 0x00F4F1EE), (36, 0x002F2018)):  # dark mode off, caption, text
+        for attr, value in ((20, 0), (35, 0x00FAF1F6), (36, 0x003B1E2A)):  # dark mode off, caption mist, plum text
             v = w.DWORD(value)
             win32.dwmapi.DwmSetWindowAttribute(hwnd, attr, ctypes.byref(v), 4)
         icon = u.LoadImageW(None, str(UI_DIR / "heyjet.ico"), 1, 0, 0, 0x10 | 0x40)  # IMAGE_ICON, LOADFROMFILE|DEFAULTSIZE
@@ -351,14 +351,6 @@ class Ui:
 
 
 def tray_icon_image(paused: bool = False, recording: bool = False):
-    """A 64 px jet mark: ink disc with an upward ultramarine chevron (grey when paused),
-    with a red dot while a meeting is being recorded."""
-    from PIL import Image, ImageDraw
-    img = Image.new("RGBA", (64, 64), (0, 0, 0, 0))
-    d = ImageDraw.Draw(img)
-    d.ellipse((2, 2, 62, 62), fill=(24, 32, 47, 255))
-    color = (154, 163, 181, 255) if paused else (163, 173, 255, 255)
-    d.polygon([(32, 13), (49, 47), (32, 39), (15, 47)], fill=color)
-    if recording:
-        d.ellipse((40, 0, 64, 24), fill=(255, 59, 48, 255), outline=(255, 255, 255, 255), width=3)
-    return img
+    """heyjet's mark for the tray: grey jet when paused, red dot while recording a meeting."""
+    from .brand import mark
+    return mark(64, paused=paused, recording=recording)
