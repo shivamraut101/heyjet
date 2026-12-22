@@ -59,3 +59,16 @@ def test_editing_a_history_entry_learns_the_fix_and_saves_the_edit(tmp_path, mon
     assert applied and applied[0]["vocabulary"][-1] == "JetBrains"  # the running app gets it now
     monkeypatch.undo()
     importlib.reload(store)  # back to the real paths for later tests
+
+
+def test_a_second_launch_asks_the_running_heyjet_to_open_its_window():
+    import threading
+    from heyjet.__main__ import listen_for_open, request_open
+    opened = threading.Event()
+    stop = listen_for_open(opened.set, name="Local\\heyjet-test-open")
+    try:
+        assert request_open(name="Local\\heyjet-test-open") is True
+        assert opened.wait(2)
+    finally:
+        stop()
+    assert request_open(name="Local\\heyjet-nobody-listening") is False

@@ -65,6 +65,39 @@ def selftest() -> int:
     return 0 if all(v == "ok" for v in checks.values()) else 1
 
 
+OPEN_EVENT = "Local\\heyjet-open"
+_k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+_k32.CreateEventW.restype = ctypes.c_void_p
+_k32.OpenEventW.restype = ctypes.c_void_p
+_k32.SetEvent.argtypes = _k32.CloseHandle.argtypes = (ctypes.c_void_p,)
+_k32.WaitForSingleObject.argtypes = (ctypes.c_void_p, ctypes.c_uint32)
+
+
+def listen_for_open(on_open, name: str = OPEN_EVENT):
+    """The running heyjet waits on a named event; a second launch sets it to open the window."""
+    handle = _k32.CreateEventW(None, False, False, name)
+    alive = [True]
+
+    def wait():
+        while alive[0]:
+            if _k32.WaitForSingleObject(handle, 500) == 0 and alive[0]:
+                on_open()
+    threading.Thread(target=wait, daemon=True, name="heyjet-open-listener").start()
+
+    def stop():
+        alive[0] = False
+    return stop
+
+
+def request_open(name: str = OPEN_EVENT) -> bool:
+    handle = _k32.OpenEventW(0x0002, False, name)  # EVENT_MODIFY_STATE
+    if not handle:
+        return False
+    _k32.SetEvent(handle)
+    _k32.CloseHandle(handle)
+    return True
+
+
 def single_instance() -> bool:
     k = ctypes.WinDLL("kernel32", use_last_error=True)
     k.CreateMutexW.restype = ctypes.c_void_p
@@ -111,8 +144,9 @@ def main() -> None:
         sys.exit(selftest())
     set_app_id()
     if not args.demo_pill and not single_instance():
-        ctypes.windll.user32.MessageBoxW(None, "heyjet is already running — look for it in the tray.",
-                                         "heyjet", 0x40)
+        if not request_open():  # the running heyjet opens its window
+            ctypes.windll.user32.MessageBoxW(None, "heyjet is already running. Look for it in the tray.",
+                                             "heyjet", 0x40)
         return
 
     import webview
@@ -151,6 +185,8 @@ def main() -> None:
                 ui.set_status("starting", "Downloading the voice model (340 MB, once)…")
             voice.load()
             ui.set_status("ready", "")
+            key = app.settings["keys"]["dictate"].upper()
+            ui.state("notice", text=f"heyjet is ready. Hold {key} and talk.")
         except Exception as e:
             ui.set_status("error", f"Couldn't load models: {e}")
 
@@ -259,6 +295,7 @@ def main() -> None:
 
         from .ui import tray_icon_image
         hotkeys.start()
+        listen_for_open(ui.open_main)
         brain.warm()
         tray = pystray.Icon("heyjet", tray_icon_image(), "heyjet", menu=pystray.Menu(
             pystray.MenuItem("Open heyjet", lambda *_: ui.open_main(), default=True),
