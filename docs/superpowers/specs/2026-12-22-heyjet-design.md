@@ -105,3 +105,35 @@ Windows 11, Python 3.13, CPU only (no NVIDIA GPU), `claude` CLI logged in. Open 
 
 ## Left to the builder
 Exact visuals, file layout inside `ui/`, error copy, tray library choice, first-run model download UX.
+
+## Build log: rulings and deferred items
+
+Decisions made while building with the owner away, each with what it costs if wrong.
+
+- Setup: Ruling: work directly on main, no worktree — owner explicitly asked for commits pushed to github.com/shivamraut101/heyjet as work progresses — cost if wrong: history on main instead of a branch (cheap to rebase).
+- Task 2: Ruling: one generic system prompt + per-message mode instructions instead of per-mode system prompts — the warm spare is started before the mode is known — cost if wrong: slightly weaker instruction adherence.
+- Task 3: Ruling: added microphone setting + WASAPI named-device open — default input on this PC is the virtual 'Camo' mic which is silent when Camo is closed — cost if wrong: none, default remains system input.
+- Task 3: Ruling: default whisper base (1.0 s) not small (2.9 s) — spec latency anti-goal — cost if wrong: weaker Hinglish accuracy until user picks small.
+- Task 4: Ruling: paste() returns 'pasted'|'clipboard' instead of None — needed for the elevated-window notice (spec resolution 7) — cost if wrong: none.
+- Task 5: Ruling: 'password' lines are redacted only when followed by ':' or '=' — redacting every line containing the word would black out 'Forgot password?' links and code — cost if wrong: a password label/value laid out without a colon is missed (dots in password fields are not readable anyway).
+- Task 5: Ruling: is_denied renamed deny_rule (returns matched rule) and mask() added for desktop scope — spec resolution 2.
+- Task 6: Ruling: split capture into capture_window(hwnd) and capture_desktop(deny_list) instead of capture(rect) — spec resolutions 2 and 9 — cost if wrong: none.
+- Task 7: Ruling: added Voice.close() — PortAudio segfaults if interpreter exits mid-playback — cost if wrong: none.
+- Task 8: Ruling: screenshot taken at key-down (while user speaks), not at key-up — it is the screen the user is talking about and hides capture latency — cost if wrong: if the user switches windows mid-sentence, the earlier window is used.
+- Task 8: Ruling: __main__ wiring moved into Task 9 with the UI, since the UI is the UiSink.
+- Task 9: Ruling: pill is a content-sized window with DWM rounded corners, parked off-screen when idle — pywebview transparency needs Activate() (steals focus), colour-key layering stops WebView2 painting, and WebView2 doesn't paint while WinForms thinks the window is hidden — cost if wrong: a 1-px-precision capsule shape is replaced by Windows 11's 8 px corner radius.
+- E2E: Ruling: e2e targets only a window it creates and asserts foreground — an earlier run launched Notepad, which restored the owner's unsaved 'Prox' tab, pasted a stray line into it and sent a screenshot of it to Claude — cost: owner must delete that line.
+- Final: Ruling: stale-hold detection uses auto-repeat silence, not GetAsyncKeyState — measured: swallowed keys never update async state — cost if wrong: holding a key while pressing another key (stops repeat) or holding over an elevated window ends the hold early.
+- Final: Ruling: reviewer's "pill lacks WS_EX_NOACTIVATE" rejected — measured ex-style 0x8050088 includes NOACTIVATE (pywebview focus=False) — cost if wrong: none.
+- Final: Ruling: stale-hold rule waits until auto-repeat has been observed once — unverified on a physical keyboard here; fail-safe keeps dictation working if repeats never arrive — cost if wrong: on such a keyboard a missed key-up isn't recovered (pre-review behaviour).
+
+Deferred (minor, from the final review):
+
+- read mode doesn't take the busy lock; a read during a paste's clipboard restore window could interleave.
+- claude.cmd npm shim — p.kill() would only kill cmd.exe (this machine uses claude.exe).
+- cancelled Kokoro producer thread can block forever on q.put.
+- failed stream.start() leaves _stream set.
+- hook install failure is silent.
+- custom Alt/Win combos may trigger menu bar / Start (F-key defaults unaffected).
+- DwmSetWindowAttribute / CreateMutexW lack argtypes (works: HWND fits 32 bits).
+- tiny race — a stale capture thread passing its generation check just before the request's finally could re-show the border until the next request.
