@@ -13,6 +13,19 @@ HALLUCINATIONS = {"thank you.", "thank you", "thanks for watching!", "thanks for
                   "you", ".", "bye.", "subtitles by the amara.org community"}
 
 
+# Spoken Hindustani is often detected as Urdu; heyjet writes it as Hindi.
+_AS = {"en": "en", "hi": "hi", "ur": "hi"}
+
+
+def pick_language(probs: list[tuple[str, float]]) -> str:
+    """Whisper's language guess, restricted to English or Hindi (the languages heyjet serves)."""
+    scores: dict[str, float] = {}
+    for code, p in probs:
+        if code in _AS:
+            scores[_AS[code]] = scores.get(_AS[code], 0.0) + p
+    return max(scores, key=scores.get) if scores else "en"
+
+
 def is_speech(audio: np.ndarray) -> bool:
     if audio.size < RATE * MIN_SECONDS:
         return False
@@ -41,8 +54,11 @@ class Transcriber:
         if not is_speech(audio):
             return "", ""
         model = self.load()
+        if language == "auto":
+            language = pick_language(model.detect_language(audio)[2])
         segments, info = model.transcribe(
-            audio, language=None if language == "auto" else language, beam_size=1,
+            audio, language=language, beam_size=1,
+            temperature=0.0,  # no fallback re-decodes: they multiply latency on noisy audio
             vad_filter=True, condition_on_previous_text=False,
             initial_prompt=(", ".join(vocabulary) or None))
         text = " ".join(s.text.strip() for s in segments).strip()
