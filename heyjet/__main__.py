@@ -1,0 +1,191 @@
+"""python -m heyjet  (use pythonw -m heyjet to run without a console window)"""
+import argparse
+import ctypes
+import os
+import sys
+import threading
+import time
+from pathlib import Path
+
+from . import screen  # sets per-monitor DPI awareness before any window exists
+from . import store
+
+STARTUP_DIR = Path(os.environ.get("APPDATA", "")) / "Microsoft/Windows/Start Menu/Programs/Startup"
+STARTUP_FILE = STARTUP_DIR / "heyjet.vbs"
+
+
+def set_start_with_windows(on: bool) -> None:
+    if on:
+        pythonw = Path(sys.executable).with_name("pythonw.exe")
+        root = Path(__file__).resolve().parent.parent
+        STARTUP_FILE.write_text(
+            'Set sh = CreateObject("WScript.Shell")\r\n'
+            f'sh.CurrentDirectory = "{root}"\r\n'
+            f'sh.Run """{pythonw}"" -m heyjet", 0\r\n', encoding="utf-8")
+    else:
+        STARTUP_FILE.unlink(missing_ok=True)
+
+
+def single_instance() -> bool:
+    k = ctypes.WinDLL("kernel32", use_last_error=True)
+    k.CreateMutexW.restype = ctypes.c_void_p
+    single_instance.handle = k.CreateMutexW(None, False, "Local\\heyjet-single-instance")
+    return ctypes.get_last_error() != 183  # ERROR_ALREADY_EXISTS
+
+
+def demo_pill(ui) -> None:
+    time.sleep(1.5)
+    import math
+    steps = [("listening", {"mode": "dictate", "screen": False, "app": "Notepad"})]
+    for name, data in steps:
+        ui.state(name, **data)
+    for i in range(70):
+        ui.state("level", value=abs(math.sin(i / 3)) * 0.8)
+        time.sleep(0.04)
+    ui.state("thinking", mode="dictate"); time.sleep(1.8)
+    ui.state("done", mode="dictate", text="Let's meet tomorrow at 6 at the cafe.", ms=900); time.sleep(2.2)
+    ui.state("listening", mode="ask", screen=True, app="Inbox - Gmail - Google Chrome")
+    for i in range(50):
+        ui.state("level", value=abs(math.sin(i / 2.3)) * 0.7)
+        time.sleep(0.04)
+    ui.state("thinking", mode="ask"); time.sleep(1.5)
+    ui.state("answer", question="what does this email want from me",
+             text="Priya is asking you to confirm Friday's design review by end of day, and to bring the updated onboarding mockups.")
+    ui.state("speaking", on=True); time.sleep(4)
+    ui.state("speaking", on=False); time.sleep(6)
+    ui.state("notice", text="Private window — screen not shared"); time.sleep(3)
+    ui.state("error", text="Microphone unavailable: no input device"); time.sleep(4.5)
+    ui.quit()
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(prog="heyjet")
+    parser.add_argument("--demo-pill", action="store_true", help="cycle through every pill state")
+    parser.add_argument("--open", action="store_true", help="open the main window on start")
+    args = parser.parse_args()
+
+    if not args.demo_pill and not single_instance():
+        ctypes.windll.user32.MessageBoxW(None, "heyjet is already running — look for it in the tray.",
+                                         "heyjet", 0x40)
+        return
+
+    import webview
+
+    from .ui import Ui
+    ui = Ui()
+
+    if args.demo_pill:
+        webview.start(lambda: demo_pill(ui), gui="edgechromium")
+        return
+
+    from . import output
+    from .app import App
+    from .audio import Recorder
+    from .brain import Brain
+    from .hotkeys import Hotkeys
+    from .stt import Transcriber
+    from .voice import Voice, have_model
+
+    settings = store.load_settings()
+    voice = Voice(on_state=lambda on: ui.state("speaking", on=on))
+    recorder = Recorder(on_level=lambda v: ui.state("level", value=v), device=settings["microphone"])
+    brain = Brain()
+    border = screen.Border()
+    app = App(ui=ui, settings=settings, recorder=recorder,
+              transcriber=Transcriber(settings["whisper_model"]), brain=brain, voice=voice,
+              border=border, screen=screen, paste=output.paste, read_selection=output.read_selection)
+    hotkeys = Hotkeys(settings["keys"], app.on_down, app.on_up, on_escape=app.stop_speaking)
+    tray = None
+
+    def load_models():
+        try:
+            ui.set_status("starting", "Loading speech recognition…")
+            app.transcriber.load()
+            if not have_model():
+                ui.set_status("starting", "Downloading the voice model (340 MB, once)…")
+            voice.load()
+            ui.set_status("ready", "")
+        except Exception as e:
+            ui.set_status("error", f"Couldn't load models: {e}")
+
+    def on_settings(s):
+        old = app.settings
+        app.settings = s
+        hotkeys.set_bindings(s["keys"])
+        recorder.device = s.get("microphone", "")
+        if s.get("whisper_model") != old.get("whisper_model"):
+            app.transcriber = Transcriber(s["whisper_model"])
+            threading.Thread(target=load_models, daemon=True).start()
+        if s.get("start_with_windows") != old.get("start_with_windows"):
+            set_start_with_windows(bool(s.get("start_with_windows")))
+
+    mic_test = {"rec": None, "t": 0.0}
+
+    def on_mic_test(on):
+        if mic_test["rec"]:
+            mic_test["rec"].stop()
+            mic_test["rec"] = None
+        if on:
+            def level(v):
+                if time.monotonic() - mic_test["t"] > 0.05:
+                    mic_test["t"] = time.monotonic()
+                    ui.push_main("micLevel", v)
+            r = Recorder(on_level=level, device=app.settings.get("microphone", ""))
+            try:
+                r.start()
+                mic_test["rec"] = r
+            except Exception as e:
+                ui.push_main("micError", str(e))
+
+    def on_pause(paused):
+        app.paused = paused
+        if tray:
+            from .ui import tray_icon_image
+            tray.icon = tray_icon_image(paused)
+        ui.push_main("paused", paused)
+
+    ui.on_settings = on_settings
+    ui.on_capture_key = lambda mode: hotkeys.capture_next(
+        lambda name: ui.push_main("keyCaptured", {"mode": mode, "key": name}))
+    ui.on_test_voice = lambda text: voice.speak(text, app.settings)
+    ui.on_mic_test = on_mic_test
+    ui.on_pause = on_pause
+
+    def quit_all(*_):
+        for fn in (hotkeys.stop, voice.close, brain.close, border.close):
+            try:
+                fn()
+            except Exception:
+                pass
+        if tray:
+            tray.stop()
+        ui.quit()
+
+    def started():
+        nonlocal tray
+        import pystray
+
+        from .ui import tray_icon_image
+        hotkeys.start()
+        brain.start()
+        tray = pystray.Icon("heyjet", tray_icon_image(), "heyjet", menu=pystray.Menu(
+            pystray.MenuItem("Open heyjet", lambda *_: ui.open_main(), default=True),
+            pystray.MenuItem("Pause keys", lambda *_: on_pause(not app.paused),
+                             checked=lambda item: app.paused),
+            pystray.Menu.SEPARATOR,
+            pystray.MenuItem("Quit", quit_all)))
+        tray.run_detached()
+        threading.Thread(target=load_models, daemon=True).start()
+        first_run = not store.SETTINGS.exists()
+        if first_run:
+            store.save_settings(app.settings)
+        if args.open or first_run:
+            ui.open_main()
+
+    webview.start(started, gui="edgechromium", private_mode=False,
+                  storage_path=str(store.DATA_DIR / "webview"))
+    quit_all()
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,253 @@
+"""Windows: the floating pill and the main window (pywebview), plus the tray icon."""
+import ctypes
+import json
+import os
+import threading
+import time
+from ctypes import wintypes as w
+from pathlib import Path
+
+import webview
+
+from . import screen, store, win32
+
+UI_DIR = Path(__file__).parent / "ui"
+PILL_TITLE = "heyjet-pill"
+SHOW_STATES = {"listening", "thinking", "done", "notice", "error", "answer", "reading"}
+BROWSERS = {"google chrome", "microsoft edge", "mozilla firefox", "brave", "opera", "arc"}
+
+u = win32.user32
+u.FindWindowW.argtypes = (w.LPCWSTR, w.LPCWSTR)
+u.FindWindowW.restype = w.HWND
+u.MonitorFromWindow.argtypes = (w.HWND, w.DWORD)
+u.MonitorFromWindow.restype = w.HMONITOR
+u.GetDpiForWindow.argtypes = (w.HWND,)
+
+
+class MONITORINFO(ctypes.Structure):
+    _fields_ = [("cbSize", w.DWORD), ("rcMonitor", w.RECT), ("rcWork", w.RECT), ("dwFlags", w.DWORD)]
+
+
+u.GetMonitorInfoW.argtypes = (w.HMONITOR, ctypes.POINTER(MONITORINFO))
+GWL_EXSTYLE, WS_EX_TOOLWINDOW = -20, 0x80
+u.GetWindowLongW.argtypes = (w.HWND, ctypes.c_int)
+u.SetWindowLongW.argtypes = (w.HWND, ctypes.c_int, ctypes.c_long)
+SWP_NOACTIVATE, SWP_SHOWWINDOW = 0x10, 0x40
+HWND_TOPMOST = w.HWND(-1)
+OFFSCREEN = -20000
+
+
+def friendly_app(title: str) -> str:
+    """'Inbox - Gmail - Google Chrome' -> 'Gmail'; 'main.py - heyjet - Visual Studio Code' -> 'Visual Studio Code'."""
+    parts = [p.strip() for p in title.replace(" — ", " - ").split(" - ") if p.strip()]
+    if not parts:
+        return ""
+    if len(parts) >= 2 and parts[-1].lower() in BROWSERS:
+        return parts[-2]
+    return parts[-1]
+
+
+def work_area_of_foreground() -> tuple[int, int, int, int]:
+    mon = u.MonitorFromWindow(win32.foreground_hwnd(), 2)  # MONITOR_DEFAULTTONEAREST
+    mi = MONITORINFO(cbSize=ctypes.sizeof(MONITORINFO))
+    u.GetMonitorInfoW(mon, ctypes.byref(mi))
+    r = mi.rcWork
+    return r.left, r.top, r.right, r.bottom
+
+
+class Api:
+    """Methods callable from the pages as window.pywebview.api.<name>()."""
+
+    def __init__(self, ui: "Ui"):
+        self._ui = ui
+
+    # pill
+    def hide_pill(self):
+        self._ui.hide_pill()
+
+    def pill_resize(self, width, height):
+        self._ui.resize_pill(width, height)
+
+    # main window
+    def get_settings(self):
+        return store.load_settings()
+
+    def save_settings(self, s):
+        store.save_settings(s)
+        if self._ui.on_settings:
+            self._ui.on_settings(s)
+        return True
+
+    def get_history(self):
+        return store.read_history(300)
+
+    def clear_history(self):
+        store.clear_history()
+        return True
+
+    def get_privacy(self):
+        return store.read_privacy(300)
+
+    def get_status(self):
+        return self._ui.status
+
+    def list_microphones(self):
+        from .audio import list_microphones
+        try:
+            return list_microphones()
+        except Exception:
+            return []
+
+    def capture_key(self, mode):
+        if self._ui.on_capture_key:
+            self._ui.on_capture_key(mode)
+
+    def test_voice(self, text):
+        if self._ui.on_test_voice:
+            self._ui.on_test_voice(text)
+
+    def mic_test(self, on):
+        if self._ui.on_mic_test:
+            self._ui.on_mic_test(bool(on))
+
+    def set_paused(self, paused):
+        if self._ui.on_pause:
+            self._ui.on_pause(bool(paused))
+
+    def open_data_folder(self):
+        os.startfile(store.DATA_DIR)
+
+    def copy(self, text):
+        import pyperclip
+        pyperclip.copy(text)
+        return True
+
+
+class Ui:
+    def __init__(self):
+        self.api = Api(self)
+        self.on_settings = self.on_capture_key = self.on_test_voice = None
+        self.on_mic_test = self.on_pause = None
+        self.status = {"stage": "starting", "detail": "Loading speech models…"}
+        self._pill_hwnd = 0
+        self._pill_visible = False
+        self._pill_css = (240, 44)
+        self._last_level = 0.0
+        self._pill_ready = threading.Event()
+        self.pill = webview.create_window(
+            PILL_TITLE, url=str(UI_DIR / "pill.html"), js_api=self.api,
+            width=240, height=44, frameless=True, easy_drag=False, shadow=True, focus=False,
+            on_top=True, background_color="#18202F", resizable=False, min_size=(40, 20),
+            x=OFFSCREEN, y=OFFSCREEN)  # WebView2 only paints while WinForms thinks it's shown: park it off-screen
+        self.main = webview.create_window(
+            "heyjet", url=str(UI_DIR / "main.html"), js_api=self.api, width=1000, height=680,
+            min_size=(760, 520), hidden=True, background_color="#EEF1F4")
+        self.pill.events.loaded += lambda: self._pill_ready.set()
+        self.main.events.closing += self._on_main_closing
+        self.quitting = False
+
+    # --- pill ---------------------------------------------------------------------
+    def _hwnd(self) -> int:
+        if not self._pill_hwnd:
+            self._pill_hwnd = u.FindWindowW(None, PILL_TITLE) or 0
+            if self._pill_hwnd:
+                ex = u.GetWindowLongW(self._pill_hwnd, GWL_EXSTYLE)
+                u.SetWindowLongW(self._pill_hwnd, GWL_EXSTYLE, ex | WS_EX_TOOLWINDOW)  # no taskbar button
+                pref = w.DWORD(2)  # DWMWCP_ROUND: Windows 11 anti-aliased corners
+                win32.dwmapi.DwmSetWindowAttribute(self._pill_hwnd, 33, ctypes.byref(pref), 4)
+                if not os.environ.get("HEYJET_SHOW_IN_CAPTURE"):  # for README screenshots only
+                    screen.exclude_from_capture(self._pill_hwnd)  # never in our own screenshots
+        return self._pill_hwnd
+
+    def _place_pill(self, show: bool) -> None:
+        hwnd = self._hwnd()
+        if not hwnd:
+            return
+        scale = (u.GetDpiForWindow(hwnd) or 96) / 96
+        cw, ch = self._pill_css
+        pw, ph = int(cw * scale), int(ch * scale)
+        l, t, r, b = work_area_of_foreground()
+        x, y = l + (r - l - pw) // 2, b - ph - int(28 * scale)
+        u.SetWindowPos(hwnd, HWND_TOPMOST, x, y, pw, ph, SWP_NOACTIVATE)
+
+    def show_pill(self) -> None:
+        if not self._pill_visible:
+            self._place_pill(True)
+            self._pill_visible = True
+
+    def hide_pill(self) -> None:
+        hwnd = self._hwnd()
+        if hwnd:
+            u.SetWindowPos(hwnd, HWND_TOPMOST, OFFSCREEN, OFFSCREEN, 0, 0, SWP_NOACTIVATE | 0x1)  # SWP_NOSIZE
+        self._pill_visible = False
+
+    def resize_pill(self, width: int, height: int) -> None:
+        self._pill_css = (max(40, int(width)), max(20, int(height)))
+        if self._pill_visible:
+            self._place_pill(False)
+
+    # --- UiSink -----------------------------------------------------------------------
+    def state(self, name: str, **data) -> None:
+        if name == "level":
+            now = time.monotonic()
+            if now - self._last_level < 1 / 30:  # ~30 fps is plenty for the waveform
+                return
+            self._last_level = now
+        if name == "listening" and data.get("app"):
+            data["app"] = friendly_app(data["app"])
+        if not self._pill_ready.wait(5):
+            return
+        if name in SHOW_STATES:
+            self.show_pill()
+        try:
+            self.pill.evaluate_js(f"heyjet.state({json.dumps(name)}, {json.dumps(data, ensure_ascii=False)})")
+        except Exception:
+            pass
+        if name in ("done", "answer") and self.main_visible():
+            self.push_main("historyChanged", {})
+
+    # --- main window --------------------------------------------------------------------
+    def main_visible(self) -> bool:
+        return getattr(self, "_main_shown", False)
+
+    def open_main(self) -> None:
+        self._main_shown = True
+        self.main.show()
+        self.main.restore()
+
+    def _on_main_closing(self):
+        if self.quitting:
+            return True
+        self._main_shown = False
+        threading.Thread(target=self.main.hide, daemon=True).start()
+        return False  # keep running in the tray
+
+    def push_main(self, event: str, data) -> None:
+        try:
+            self.main.evaluate_js(f"window.heyjetEvent && heyjetEvent({json.dumps(event)}, "
+                                  f"{json.dumps(data, ensure_ascii=False)})")
+        except Exception:
+            pass
+
+    def set_status(self, stage: str, detail: str = "") -> None:
+        self.status = {"stage": stage, "detail": detail}
+        self.push_main("status", self.status)
+
+    def quit(self) -> None:
+        self.quitting = True
+        for win in (self.pill, self.main):
+            try:
+                win.destroy()
+            except Exception:
+                pass
+
+
+def tray_icon_image(paused: bool = False):
+    """A 64 px jet mark: ink disc with an upward ultramarine chevron (grey when paused)."""
+    from PIL import Image, ImageDraw
+    img = Image.new("RGBA", (64, 64), (0, 0, 0, 0))
+    d = ImageDraw.Draw(img)
+    d.ellipse((2, 2, 62, 62), fill=(24, 32, 47, 255))
+    color = (154, 163, 181, 255) if paused else (163, 173, 255, 255)
+    d.polygon([(32, 13), (49, 47), (32, 39), (15, 47)], fill=color)
+    return img
