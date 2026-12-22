@@ -37,6 +37,7 @@ class App:
         self._shot: Shot | None = None
         self._shot_thread: threading.Thread | None = None
         self._asks: deque = deque(maxlen=ASK_MEMORY_TURNS)
+        self._timing: dict = {}
 
     # --- key events (called from the hotkey thread) ---------------------------
     def on_down(self, mode: str) -> None:
@@ -78,7 +79,9 @@ class App:
         if mode != self._mode:
             return
         self._mode = None
+        self._t_up = time.monotonic()
         audio = self.recorder.stop()
+        self._stop_ms = int((time.monotonic() - self._t_up) * 1000)
         self._run(self._process, mode, audio)
 
     def stop_speaking(self) -> bool:
@@ -128,7 +131,11 @@ class App:
                 self.ui.state("error", text="Your microphone sends no sound. Pick another one in Settings.")
                 return
             self.ui.state("thinking", mode=mode)
+            t = time.monotonic()
             raw, lang = self.transcriber.transcribe(audio, s.get("language", "auto"), s.get("vocabulary", []))
+            self._timing = {"audio_s": round(audio.size / 16000, 2), "stt_ms": int((time.monotonic() - t) * 1000),
+                            "stop_ms": getattr(self, "_stop_ms", 0),
+                            "queue_ms": int((t - getattr(self, "_t_up", t)) * 1000)}
             if not raw:
                 self.ui.state("idle")
                 return
@@ -157,20 +164,24 @@ class App:
         use_claude = (mode == "dictate_screen" or brain_mod.needs_claude(raw)
                       or (lang == "hi" and s.get("hindi_script") == "roman"))
         if use_claude:
+            t = time.monotonic()
             try:
                 text = self.brain.ask("dictate", raw, app_name, image,
                                       script=s.get("hindi_script", "roman")) or raw
             except brain_mod.BrainError:
                 self.ui.state("notice", text="Claude unavailable — pasted raw text")
+            self._timing["claude_ms"] = int((time.monotonic() - t) * 1000)
         status = self.paste(text)
         if status == "clipboard":
             self.ui.state("notice", text="This app blocks typing — press Ctrl+V to paste")
         ms = int((time.monotonic() - self._t0) * 1000)
+        self._timing["release_to_paste_ms"] = int((time.monotonic() - getattr(self, "_t_up", self._t0)) * 1000)
         self.ui.state("done", mode=mode, text=text, ms=ms)
         if self.log and s.get("history", True):
             from . import store
             store.append_history({"mode": mode, "raw": raw, "text": text, "app": app_name,
-                                  "claude": use_claude, "screen": image is not None, "ms": ms})
+                                  "claude": use_claude, "screen": image is not None, "ms": ms,
+                                  **self._timing})
 
     def _ask(self, question, app_name, image) -> None:
         now = time.monotonic()

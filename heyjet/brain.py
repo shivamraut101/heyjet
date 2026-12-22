@@ -183,6 +183,16 @@ class Brain:
             raise BrainError(str(result.get("result") or "Claude returned an error")[:200])
         return clean_reply(result.get("result") or "")
 
+    def warm(self) -> None:
+        """One throwaway request so Anthropic's prompt cache exists before the first real one
+        (the first request after idle measured 2.4 s, warm ones 0.9 s)."""
+        def go():
+            try:
+                self.ask("dictate", "hello there", "heyjet", timeout=40)
+            except BrainError:
+                pass
+        threading.Thread(target=go, daemon=True).start()
+
     def close(self) -> None:
         with self._lock:
             spare, self._spare = self._spare, None

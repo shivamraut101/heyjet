@@ -167,7 +167,7 @@ def main() -> None:
 
         from .ui import tray_icon_image
         hotkeys.start()
-        brain.start()
+        brain.warm()
         tray = pystray.Icon("heyjet", tray_icon_image(), "heyjet", menu=pystray.Menu(
             pystray.MenuItem("Open heyjet", lambda *_: ui.open_main(), default=True),
             pystray.MenuItem("Pause keys", lambda *_: on_pause(not app.paused),
