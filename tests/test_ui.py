@@ -35,3 +35,27 @@ def test_pill_survives_a_close_request_until_quit():
     assert ui.pill.events.closing.set() is True   # True = a handler cancelled the close
     ui.quitting = True
     assert ui.pill.events.closing.set() is False
+
+
+def test_editing_a_history_entry_learns_the_fix_and_saves_the_edit(tmp_path, monkeypatch):
+    import importlib
+    monkeypatch.setenv("HEYJET_HOME", str(tmp_path))
+    import heyjet.store as store
+    importlib.reload(store)
+    from heyjet.ui import Api
+    store.append_history({"mode": "dictate", "raw": "open jet brains", "text": "Open jet brains."})
+    store.append_history({"mode": "dictate", "raw": "other", "text": "Other."})
+    ts = store.read_history()[1]["ts"]
+
+    applied = []
+
+    class FakeUi:
+        on_settings = staticmethod(applied.append)
+
+    learned = Api(FakeUi()).learn_edit(ts, "Open JetBrains.")
+    assert learned == [{"heard": "jet brains", "meant": "JetBrains"}]
+    assert [e["text"] for e in store.read_history()] == ["Other.", "Open JetBrains."]
+    assert store.load_settings()["replacements"] == {"jet brains": "JetBrains"}
+    assert applied and applied[0]["vocabulary"][-1] == "JetBrains"  # the running app gets it now
+    monkeypatch.undo()
+    importlib.reload(store)  # back to the real paths for later tests

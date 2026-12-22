@@ -123,6 +123,22 @@ class Api:
         store.clear_history()
         return True
 
+    def learn_edit(self, ts, edited):
+        """The user corrected a dictation in History: keep the edit and learn its word swaps."""
+        from . import vocab
+        entry = next((e for e in store.read_history(1000) if e.get("ts") == ts), None)
+        if not entry:
+            return []
+        pairs = vocab.learn_from_edit(entry.get("text", ""), edited)
+        store.update_history(ts, text=edited, edited=True)
+        if pairs:
+            s = store.load_settings()
+            vocab.learn(s, pairs)
+            store.save_settings(s)
+            if self._ui.on_settings:
+                self._ui.on_settings(s)
+        return [{"heard": h, "meant": m} for h, m in pairs]
+
     def get_privacy(self):
         return store.read_privacy(300)
 
@@ -241,6 +257,9 @@ class Ui:
 
     # --- UiSink -----------------------------------------------------------------------
     def state(self, name: str, **data) -> None:
+        if name == "learned":  # shown like a notice; the Settings page reloads its word list
+            self.push_main("settingsChanged", {})
+            name = "notice"
         if name == "level":
             self._levels.set(data.get("value", 0.0))  # never blocks the audio callback
             return

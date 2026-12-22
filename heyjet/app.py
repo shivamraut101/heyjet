@@ -6,7 +6,7 @@ from collections import deque
 from dataclasses import dataclass
 
 from . import brain as brain_mod
-from . import privacy
+from . import privacy, vocab
 
 ASK_MEMORY_SECONDS = 600   # a conversation ends after 10 minutes without a question
 ASK_MEMORY_TURNS = 8
@@ -180,6 +180,9 @@ class App:
             if not raw:
                 self.ui.state("idle")
                 return
+            raw = vocab.apply(raw, s.get("replacements") or {})
+            if mode == "dictate" and self._remember(raw):
+                return
             shot = self._shot if mode in SCREEN_MODES else None
             app_name = shot.app if shot else self.screen.foreground().app
             image = shot.jpeg if shot else None
@@ -202,6 +205,19 @@ class App:
             self._shot = None
             self._busy.release()
 
+    def _remember(self, raw: str) -> bool:
+        """"remember <word>" / "remember <heard>, spelled <letters>": learn it, type nothing."""
+        got = vocab.parse_remember(raw)
+        if not got:
+            return False
+        word, heard = got
+        vocab.learn(self.settings, [(heard, word)] if heard else [], words=[] if heard else [word])
+        if self.log:
+            from . import store
+            store.save_settings(self.settings)
+        self.ui.state("learned", text=f"Learned “{word}”" + (f" (you said “{heard}”)" if heard else ""))
+        return True
+
     def _dictate(self, mode, raw, lang, app_name, image, selection=None) -> None:
         s = self.settings
         text = raw
@@ -211,6 +227,7 @@ class App:
             t = time.monotonic()
             try:
                 text = self.brain.ask("dictate", raw, app_name, image, selection=selection,
+                                      vocabulary=s.get("vocabulary") or [],
                                       script=s.get("hindi_script", "roman")) or raw
             except brain_mod.BrainError:
                 self.ui.state("notice", text="Claude unavailable — pasted raw text")

@@ -383,3 +383,27 @@ def test_answer_card_shows_earlier_turns():
     press(app, "ask")
     last = [d for n, d in p["ui"].events if n == "answer"][-1]
     assert last["earlier"] == [{"q": "go on", "a": "answer 1"}]
+
+
+# --- v2 feature 3: learning words ---------------------------------------------------------
+def test_learned_replacements_fix_whisper_before_pasting():
+    s = {**DEFAULTS, "replacements": {"jet brains": "JetBrains"}}
+    app, p, pasted = make(settings=s, transcriber=FakeTranscriber("open jet brains"))
+    press(app, "dictate")
+    assert pasted == ["open JetBrains"]
+
+
+def test_saying_remember_teaches_a_word_instead_of_typing():
+    s = {**DEFAULTS, "vocabulary": [], "replacements": {}}
+    app, p, pasted = make(settings=s, transcriber=FakeTranscriber("Remember pick story, spelled P I X O R Y."))
+    press(app, "dictate")
+    assert pasted == [] and p["brain"].calls == []
+    assert s["vocabulary"] == ["Pixory"] and s["replacements"] == {"pick story": "Pixory"}
+    assert any(n == "learned" and "Pixory" in d["text"] for n, d in p["ui"].events)
+
+
+def test_claude_is_told_the_vocabulary():
+    s = {**DEFAULTS, "vocabulary": ["Pixory"]}
+    app, p, _ = make(settings=s, transcriber=FakeTranscriber("um so pixory is great"))
+    press(app, "dictate")
+    assert p["brain"].calls[0][4]["vocabulary"] == ["Pixory"]

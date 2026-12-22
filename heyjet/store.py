@@ -25,7 +25,8 @@ DEFAULTS = {
         "otp", "authenticator",
     ],
     "history": True,
-    "vocabulary": [],
+    "vocabulary": [],            # words Whisper and Claude should spell exactly
+    "replacements": {},          # learned fixes: "jet brains" -> "JetBrains"
     "start_with_windows": False,
 }
 
@@ -83,6 +84,29 @@ def append_history(entry: dict) -> None:
 
 def read_history(limit: int = 200) -> list[dict]:
     return _read(HISTORY, limit)
+
+
+def update_history(ts: float, **fields) -> bool:
+    """Change one history entry (found by its timestamp) in place."""
+    try:
+        lines = HISTORY.read_text(encoding="utf-8").splitlines()
+    except OSError:
+        return False
+    found = False
+    for i, line in enumerate(lines):
+        try:
+            e = json.loads(line)
+        except ValueError:
+            continue
+        if e.get("ts") == ts:
+            lines[i] = json.dumps({**e, **fields}, ensure_ascii=False)
+            found = True
+            break
+    if found:
+        tmp = HISTORY.with_suffix(".tmp")
+        tmp.write_text("\n".join(lines) + "\n", encoding="utf-8")
+        tmp.replace(HISTORY)
+    return found
 
 
 def clear_history() -> None:

@@ -29,7 +29,7 @@ DICTATE = """Rewrite this dictated transcript as the text the user meant to type
 - Fix punctuation, capitalisation and obvious transcription errors. Keep the user's wording, tone and language; do not add content.
 - Format lists or line breaks only if the user clearly dictated them.
 - Hindi or Hinglish speech: write it in {script} script.
-- The user is typing into: {app}. Match that context (email, chat, code editor, document).{screen}
+- The user is typing into: {app}. Match that context (email, chat, code editor, document).{vocab}{screen}
 Transcript:
 <<<
 {text}
@@ -42,7 +42,7 @@ DICTATE_SCREEN = """
 EDIT = """The user has selected text in {app} and spoke while it was selected. Your reply will replace the selection.
 - If the transcript is an instruction about the selected text (e.g. "make this shorter", "translate to Hindi", "fix the grammar", "turn this into bullet points"), apply it and reply with the full replacement text. Make only the change asked for: keep the meaning, length and format otherwise, and never add greetings, sign-offs or new content.
 - Otherwise the transcript is new text to type over the selection: reply with it cleaned up (no fillers, self-corrections applied, punctuation fixed).
-- Keep the selection's language unless asked to translate; Hindi or Hinglish output uses {script} script.{screen}
+- Keep the selection's language unless asked to translate; Hindi or Hinglish output uses {script} script.{vocab}{screen}
 Examples:
   selected "hey can u send the file asap" + "make this formal" -> Could you please send the file as soon as possible?
   selected "- milk\n- eggs\n- bread" + "make it one sentence" -> We need milk, eggs and bread.
@@ -100,7 +100,9 @@ def clean_reply(s: str) -> str:
 
 
 def build_message(mode: str, text: str, app: str, image_jpeg: bytes | None = None, *,
-                  script: str = "roman", context=(), selection: str | None = None) -> dict:
+                  script: str = "roman", context=(), selection: str | None = None,
+                  vocabulary=()) -> dict:
+    vocab = ("\n- Spell these words exactly like this when they occur: " + ", ".join(vocabulary)) if vocabulary else ""
     script_name = "Devanagari" if script == "devanagari" else "Roman (Latin letters, Hinglish)"
     if mode == "ask":
         ctx = ""
@@ -111,10 +113,10 @@ def build_message(mode: str, text: str, app: str, image_jpeg: bytes | None = Non
         prompt = ASK.format(about=" about what is on their screen (screenshot attached)" if image_jpeg else "",
                             app=app or "unknown", selection=sel, context=ctx, text=text)
     elif selection:
-        prompt = EDIT.format(app=app or "unknown", script=script_name, selection=selection, text=text,
+        prompt = EDIT.format(app=app or "unknown", script=script_name, selection=selection, text=text, vocab=vocab,
                              screen=("\n- A screenshot of the window is attached for context." if image_jpeg else ""))
     else:
-        prompt = DICTATE.format(script=script_name, app=app or "unknown",
+        prompt = DICTATE.format(script=script_name, app=app or "unknown", vocab=vocab,
                                 screen=DICTATE_SCREEN if image_jpeg else "", text=text)
     content = []
     if image_jpeg:
@@ -175,7 +177,8 @@ class Brain:
             raise BrainError(f"couldn't start claude: {e}") from e
 
     def ask(self, mode: str, text: str, app: str, image: bytes | None = None, *,
-            script: str = "roman", context=(), selection: str | None = None, timeout: float = 30) -> str:
+            script: str = "roman", context=(), selection: str | None = None, vocabulary=(),
+            timeout: float = 30) -> str:
         p = self._take()
         self.start()  # next request's spare starts warming now
         result: dict = {}
@@ -183,7 +186,8 @@ class Brain:
         def read():
             try:
                 p.stdin.write(json.dumps(build_message(mode, text, app, image, script=script,
-                                                       context=context, selection=selection)) + "\n")
+                                                       context=context, selection=selection,
+                                                       vocabulary=vocabulary)) + "\n")
                 p.stdin.flush()
                 for line in p.stdout:
                     try:

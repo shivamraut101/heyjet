@@ -94,6 +94,11 @@
   .meta .saw { color: var(--seeing); }
   .copy { opacity: 0; align-self: start; border: 1px solid var(--line); background: var(--surface); border-radius: 6px; padding: 3px 10px; font-size: 12.5px; cursor: pointer; }
   li:hover .copy, .copy:focus-visible { opacity: 1; }
+  .acts { display: flex; gap: 6px; align-self: start; }
+  .editing .copy { opacity: 1; }
+  .entry-edit { width: 100%; min-height: 64px; }
+  .learned { color: var(--jet); }
+  .chip.fix span b { font-weight: 600; }
   .copy.copied { color: var(--jet); border-color: var(--jet); opacity: 1; }
   .empty { color: var(--muted); padding: 28px 0; }
   .empty kbd { font: inherit; font-weight: 600; color: var(--ink); border: 1px solid var(--cap-edge); border-bottom-width: 2px; border-radius: 5px; padding: 0 6px; }
@@ -220,8 +225,11 @@
         <div class="ctl"><div class="seg" data-setting="whisper_model"><button data-v="base">Fast</button><button data-v="small">Accurate</button></div></div></div>
       <div class="row"><div><b>Language</b><span>Auto detects English, Hindi and Hinglish.</span></div>
         <div class="ctl"><div class="seg" data-setting="language"><button data-v="auto">Auto</button><button data-v="en">English</button><button data-v="hi">Hindi</button></div></div></div>
-      <div class="row stack"><div><b>Words to get right</b><span>Names, products and jargon, separated by commas.</span></div>
-        <textarea id="vocabulary" aria-label="Words to get right" placeholder="Priya, Kubernetes, heyjet"></textarea></div>
+      <div class="row stack"><div><b>Words to get right</b><span>Names, products and jargon. heyjet also learns them when you fix a dictation in History, or when you hold the dictate key and say “remember Pixory, spelled P I X O R Y”.</span></div>
+        <div><div class="chips" id="vocab"></div>
+        <form class="add" id="vocab-add"><input type="text" id="vocab-input" placeholder="Add a word, like Kubernetes" aria-label="Add a word to get right"><button class="btn">Add</button></form></div></div>
+      <div class="row stack" id="fixes-row"><div><b>Fixes heyjet learned</b><span>What it heard, and what it types instead.</span></div>
+        <div class="chips" id="fixes"></div></div>
     </div>
 
     <h2>Writing</h2>
@@ -380,7 +388,7 @@ function renderHistory() {
   }
   for (const e of items.slice(0, 200)) {
     const li = document.createElement("li");
-    li.innerHTML = `<time></time><div>${e.mode === "ask" ? '<div class="entry-q"></div>' : ""}<div class="entry-text"></div><div class="meta"></div></div><button class="copy" type="button">Copy</button>`;
+    li.innerHTML = `<time></time><div>${e.mode === "ask" ? '<div class="entry-q"></div>' : ""}<div class="entry-text"></div><div class="meta"></div></div><div class="acts">${e.mode === "ask" ? "" : '<button class="copy edit" type="button">Edit</button>'}<button class="copy" type="button">Copy</button></div>`;
     $("time", li).textContent = ago(e.ts);
     if (e.mode === "ask") $(".entry-q", li).textContent = "You asked: " + e.raw;
     $(".entry-text", li).textContent = e.text;
@@ -390,12 +398,43 @@ function renderHistory() {
     if (e.screen) add("Saw your screen", "saw");
     if (e.mode !== "ask" && e.claude) add("Tidied by Claude");
     if (e.release_to_paste_ms) { const t = document.createElement("span"); t.textContent = (e.release_to_paste_ms / 1000).toFixed(1) + " s"; t.title = "From releasing the key to the text appearing"; meta.append(t); }
-    $(".copy", li).onclick = async (ev) => {
+    if (e.edited) add("Edited by you");
+    const editBtn = $(".edit", li);
+    if (editBtn) editBtn.onclick = () => editEntry(li, e);
+    $(".copy:not(.edit)", li).onclick = async (ev) => {
       await api.copy(e.text); ev.target.textContent = "Copied"; ev.target.classList.add("copied");
       setTimeout(() => { ev.target.textContent = "Copy"; ev.target.classList.remove("copied"); }, 1400);
     };
     list.append(li);
   }
+}
+
+function editEntry(li, e) {
+  if (li.classList.contains("editing")) return;
+  li.classList.add("editing");
+  const text = $(".entry-text", li);
+  const box = document.createElement("textarea"); box.className = "entry-edit"; box.value = e.text;
+  box.setAttribute("aria-label", "Correct this dictation");
+  text.replaceWith(box); box.focus();
+  const acts = $(".acts", li); const old = [...acts.children];
+  const saveBtn = document.createElement("button"); saveBtn.className = "copy"; saveBtn.type = "button"; saveBtn.textContent = "Save";
+  const cancel = document.createElement("button"); cancel.className = "copy"; cancel.type = "button"; cancel.textContent = "Cancel";
+  acts.replaceChildren(saveBtn, cancel);
+  const close = () => { li.classList.remove("editing"); box.replaceWith(text); acts.replaceChildren(...old); };
+  cancel.onclick = close;
+  box.onkeydown = (k) => { if (k.key === "Escape") close(); if (k.key === "Enter" && (k.ctrlKey || k.metaKey)) saveBtn.click(); };
+  saveBtn.onclick = async () => {
+    const edited = box.value.trim();
+    if (!edited || edited === e.text) return close();
+    const learned = await api.learn_edit(e.ts, edited);
+    e.text = edited; e.edited = true; text.textContent = edited; close();
+    if (learned.length) {
+      S = await api.get_settings(); renderWords();
+      const note = document.createElement("span"); note.className = "learned";
+      note.textContent = "Learned " + learned.map((l) => `“${l.heard}” → “${l.meant}”`).join(", ");
+      $(".meta", li).append(note);
+    }
+  };
 }
 
 /* ---------- settings ---------- */
@@ -427,9 +466,26 @@ function bindSettings() {
       el.onchange = () => { S[key] = el.value; save(); };
     }
   });
-  $("#vocabulary").value = (S.vocabulary || []).join(", ");
-  $("#vocabulary").onchange = (e) => { S.vocabulary = e.target.value.split(",").map((s) => s.trim()).filter(Boolean); save(); };
+  renderWords();
   renderDeny();
+}
+function chip(label, onRemove, cls = "") {
+  const c = document.createElement("span"); c.className = "chip " + cls;
+  c.innerHTML = `<span></span><button type="button">×</button>`;
+  $("span", c).append(...label);
+  $("button", c).setAttribute("aria-label", `Remove ${c.textContent.slice(0, -1)}`);
+  $("button", c).onclick = onRemove;
+  return c;
+}
+function renderWords() {
+  S.vocabulary = S.vocabulary || []; S.replacements = S.replacements || {};
+  $("#vocab").replaceChildren(...S.vocabulary.map((w, i) => chip([w], () => { S.vocabulary.splice(i, 1); renderWords(); save(); })));
+  const fixes = Object.entries(S.replacements);
+  $("#fixes-row").hidden = !fixes.length;
+  $("#fixes").replaceChildren(...fixes.map(([heard, meant]) => {
+    const b = document.createElement("b"); b.textContent = meant;
+    return chip([heard + " → ", b], () => { delete S.replacements[heard]; renderWords(); save(); }, "fix");
+  }));
 }
 function renderDeny() {
   const box = $("#deny"); box.innerHTML = "";
@@ -484,6 +540,7 @@ window.heyjetEvent = (name, data) => {
   if (name === "micLevel") $("#meter").style.width = Math.round(data * 100) + "%";
   if (name === "micError") { const e = $("#mic-error"); e.hidden = false; e.textContent = "Can't open this microphone: " + data; }
   if (name === "historyChanged" && page === "home") loadHistory();
+  if (name === "settingsChanged") api.get_settings().then((s) => { S = s; renderWords(); });
   if (name === "paused") $("#pause").setAttribute("aria-checked", String(data));
   if (name === "keyCaptured") {
     if (data.key === "esc") { renderKeys(); return; } // Esc cancels
@@ -512,6 +569,7 @@ window.addEventListener("pywebviewready", async () => {
   $("#test-hi").onclick = () => api.test_voice("नमस्ते, मैं हेजेट हूँ। बोलिए, मैं लिख दूँगा।");
   $("#open-folder").onclick = () => api.open_data_folder();
   $("#clear-history").onclick = async () => { if (confirm("Delete all history on this PC? This can't be undone.")) { await api.clear_history(); loadHistory(); } };
+  $("#vocab-add").onsubmit = (e) => { e.preventDefault(); const v = $("#vocab-input").value.trim(); if (v && !S.vocabulary.some((w) => w.toLowerCase() === v.toLowerCase())) { S.vocabulary.push(v); renderWords(); save(); } $("#vocab-input").value = ""; };
   $("#deny-add").onsubmit = (e) => { e.preventDefault(); const v = $("#deny-input").value.trim(); if (v && !S.deny_list.includes(v)) { S.deny_list.push(v); renderDeny(); save(); } $("#deny-input").value = ""; };
   loadHistory();
 });
