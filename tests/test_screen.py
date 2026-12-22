@@ -6,6 +6,7 @@ import tkinter as tk
 import pytest
 from PIL import Image, ImageGrab
 
+from _desktop import new_window
 from heyjet import screen
 
 desktop = pytest.mark.skipif(not os.environ.get("HEYJET_DESKTOP_TESTS"),
@@ -24,7 +25,7 @@ def test_to_jpeg_keeps_small_images():
 
 
 def _colored_window(color):
-    root = tk.Tk()
+    root = new_window()
     root.geometry("400x300+200+200")
     root.configure(bg=color)
     root.attributes("-topmost", True)
@@ -73,7 +74,7 @@ def test_border_is_visible_on_screen_but_not_in_captures():
 @desktop
 def test_desktop_capture_blacks_out_denied_windows():
     from heyjet.store import DEFAULTS
-    root = tk.Tk()
+    root = new_window()
     root.title("Bitwarden - test vault")
     root.geometry("400x300+300+300")
     root.configure(bg="#00ff00")
@@ -93,11 +94,11 @@ def test_desktop_capture_blacks_out_denied_windows():
 @desktop
 def test_fallback_grab_blacks_out_windows_covering_the_target():
     # when PrintWindow returns nothing we grab the screen rectangle; anything on top must not leak
-    target = tk.Tk()
+    target = new_window()
     target.title("heyjet target")
     target.geometry("500x400+200+200")
     target.configure(bg="#ffffff")
-    cover = tk.Toplevel(target)
+    cover = new_window()
     cover.title("covering popup")
     cover.geometry("200x150+350+300")
     cover.configure(bg="#00ff00")
@@ -119,7 +120,7 @@ def test_fallback_grab_blacks_out_windows_covering_the_target():
 
 @desktop
 def test_untitled_windows_of_denied_apps_are_masked_in_desktop_scope():
-    root = tk.Tk()
+    root = new_window()
     root.title("")
     root.geometry("300x200+400+400")
     root.configure(bg="#00ff00")

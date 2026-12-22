@@ -10,6 +10,7 @@ import struct
 
 import pytest
 
+from _desktop import new_window
 from heyjet import win32
 from heyjet.output import paste, read_selection
 
@@ -21,7 +22,7 @@ pytestmark = pytest.mark.skipif(not os.environ.get("HEYJET_DESKTOP_TESTS"),
 
 
 def _window():
-    root = tk.Tk()
+    root = new_window()
     root.attributes("-topmost", True)
     e = tk.Entry(root, width=60)
     e.pack()
