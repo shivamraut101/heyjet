@@ -18,14 +18,23 @@ heyjet runs on Windows. Speech recognition ([faster-whisper](https://github.com/
 
 You need Windows 10 (2004+) or 11, and [Claude Code](https://docs.claude.com/en/docs/claude-code) signed in (`claude` works in a terminal). Pick whichever way suits you; both give you the same heyjet.
 
-| | **A. One command** | **B. heyjet.exe** |
+| | **A. One command** | **B. Build your own heyjet.exe** |
 |---|---|---|
-| How | In PowerShell: `irm https://raw.githubusercontent.com/shivamraut101/heyjet/main/install.ps1 \| iex` | Download `heyjet-windows-x64.zip` from [Releases](https://github.com/shivamraut101/heyjet/releases), unzip anywhere, run `heyjet.exe` |
-| What you get | heyjet in `%LOCALAPPDATA%\heyjet` with its own Python, a Start menu entry | a self-contained app folder (about 310 MB), Python included |
-| Needs | nothing; it installs Python 3.12 with winget if you don't have 3.11 to 3.13 | nothing |
-| Updating | run the same command again | download the new zip |
-| Windows warning | none | "Windows protected your PC" the first time, because the app isn't code-signed: *More info → Run anyway* |
-| Best for | developers, people who want updates to be one line | people who'd rather not have Python around |
+| How | In PowerShell: `irm https://raw.githubusercontent.com/shivamraut101/heyjet/main/install.ps1 \| iex` | `git clone https://github.com/shivamraut101/heyjet`, then `powershell -File heyjet\packaging\build_exe.ps1` |
+| What you get | heyjet in `%LOCALAPPDATA%\heyjet` with its own Python, a Start menu entry | `dist\heyjet\heyjet.exe`: a self-contained app folder (about 310 MB) you can move anywhere, plus a zip of it |
+| Needs | nothing; it installs Python 3.12 with winget if you don't have 3.11 to 3.13 | Python 3.11 to 3.13 and git, for building only; the finished app doesn't need Python |
+| Updating | run the same command again | `git pull` and build again |
+| Best for | most people | people who want a real app with its own name and icon in Task Manager and Start |
+
+There's no prebuilt download on purpose: you build heyjet from code you can read, on your own PC, so there's no unsigned file from a stranger to trust. The build takes about 6 minutes and ends with a self-test of every part (speech recognition, voice, OCR, audio, Claude).
+
+**Let Claude do it.** You already have Claude Code, so you can paste this into it instead:
+
+```text
+Clone https://github.com/shivamraut101/heyjet into my Documents folder, read its README,
+then build heyjet.exe with packaging/build_exe.ps1. When the self-test passes, put a
+"heyjet" shortcut to dist\heyjet\heyjet.exe in my Start menu and start it.
+```
 
 Or run it from source: `git clone https://github.com/shivamraut101/heyjet`, `pip install -r requirements.txt`, then double-click `heyjet.cmd` (or `pythonw -m heyjet`).
 
