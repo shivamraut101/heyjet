@@ -1,0 +1,180 @@
+"""Global hold-to-talk keys through a low-level keyboard hook (WH_KEYBOARD_LL).
+
+Bound keys are swallowed so the focused app never sees them (F10 would open
+menus, F7 toggles caret browsing). Our own synthetic keystrokes (paste, copy)
+carry a tag and pass straight through.
+"""
+import ctypes
+import queue
+import threading
+from ctypes import wintypes as w
+
+from . import win32
+
+MODS = {"ctrl": (0xA2, 0xA3, 0x11), "shift": (0xA0, 0xA1, 0x10),
+        "alt": (0xA4, 0xA5, 0x12), "win": (0x5B, 0x5C)}
+_MOD_OF = {vk: m for m, vks in MODS.items() for vk in vks}
+ESC = 0x1B
+
+NAMES: dict[str, int] = {f"f{i}": 0x6F + i for i in range(1, 25)}
+NAMES.update({chr(c).lower(): c for c in range(0x41, 0x5B)})
+NAMES.update({str(d): 0x30 + d for d in range(10)})
+NAMES.update({"space": 0x20, "tab": 0x09, "enter": 0x0D, "backspace": 0x08, "esc": ESC,
+              "insert": 0x2D, "delete": 0x2E, "home": 0x24, "end": 0x23, "pageup": 0x21,
+              "pagedown": 0x22, "pause": 0x13, "scrolllock": 0x91, "capslock": 0x14,
+              "printscreen": 0x2C, "apps": 0x5D, "`": 0xC0, ";": 0xBA, "'": 0xDE, ",": 0xBC,
+              ".": 0xBE, "/": 0xBF, "\\": 0xDC, "[": 0xDB, "]": 0xDD, "-": 0xBD, "=": 0xBB})
+_NAME_OF = {vk: n for n, vk in NAMES.items()}
+MOD_ORDER = ("ctrl", "shift", "alt", "win")
+
+
+def parse(binding: str) -> tuple[frozenset, int]:
+    parts = [p.strip().lower() for p in binding.split("+") if p.strip()]
+    if not parts:
+        raise ValueError("empty key binding")
+    *mods, key = parts
+    bad = [m for m in mods if m not in MODS]
+    if bad or key not in NAMES:
+        raise ValueError(f"unknown key in {binding!r}")
+    return frozenset(mods), NAMES[key]
+
+
+def key_name(mods: frozenset, vk: int) -> str:
+    return "+".join([m for m in MOD_ORDER if m in mods] + [_NAME_OF.get(vk, f"vk{vk}")])
+
+
+class KeyState:
+    """Pure key logic: feed it (vk, is_down) events, get (swallow?, actions) back."""
+
+    def __init__(self, bindings: dict[str, str]):
+        self.set_bindings(bindings)
+        self._held_mods: set[int] = set()
+        self._active: dict[int, str] = {}   # vk -> mode currently held down
+        self._capture = None
+        self._captured_vk: int | None = None
+
+    def set_bindings(self, bindings: dict[str, str]) -> None:
+        table = {}
+        for mode, b in bindings.items():
+            try:
+                table[parse(b)] = mode
+            except ValueError:
+                continue  # a bad binding disables just that mode
+        self._table = table
+
+    def capture_next(self, callback) -> None:
+        self._capture = callback
+
+    def _mods(self) -> frozenset:
+        return frozenset(_MOD_OF[vk] for vk in self._held_mods)
+
+    def event(self, vk: int, down: bool) -> tuple[bool, list]:
+        if vk in _MOD_OF:
+            (self._held_mods.add if down else self._held_mods.discard)(vk)
+            return False, []
+        if down and self._capture:
+            cb, self._capture = self._capture, None
+            self._captured_vk = vk
+            cb(key_name(self._mods(), vk))
+            return True, []
+        if not down and vk == self._captured_vk:
+            self._captured_vk = None
+            return True, []
+        if vk in self._active:
+            if down:
+                return True, []                      # auto-repeat while held
+            return True, [("up", self._active.pop(vk))]
+        if down:
+            mode = self._table.get((self._mods(), vk))
+            if mode:
+                self._active[vk] = mode
+                return True, [("down", mode)]
+            if vk == ESC:
+                return False, [("escape", None)]
+        return False, []
+
+
+# --- the actual hook --------------------------------------------------------------
+WH_KEYBOARD_LL = 13
+WM_KEYDOWN, WM_KEYUP, WM_SYSKEYDOWN, WM_SYSKEYUP = 0x100, 0x101, 0x104, 0x105
+WM_QUIT = 0x12
+
+
+class KBDLLHOOKSTRUCT(ctypes.Structure):
+    _fields_ = [("vkCode", w.DWORD), ("scanCode", w.DWORD), ("flags", w.DWORD),
+                ("time", w.DWORD), ("dwExtraInfo", win32.ULONG_PTR)]
+
+
+HOOKPROC = ctypes.WINFUNCTYPE(ctypes.c_ssize_t, ctypes.c_int, w.WPARAM, w.LPARAM)
+u = win32.user32
+u.SetWindowsHookExW.argtypes = (ctypes.c_int, HOOKPROC, w.HINSTANCE, w.DWORD)
+u.SetWindowsHookExW.restype = w.HHOOK
+u.CallNextHookEx.argtypes = (w.HHOOK, ctypes.c_int, w.WPARAM, w.LPARAM)
+u.CallNextHookEx.restype = ctypes.c_ssize_t
+u.UnhookWindowsHookEx.argtypes = (w.HHOOK,)
+u.GetMessageW.argtypes = (ctypes.POINTER(w.MSG), w.HWND, w.UINT, w.UINT)
+u.PostThreadMessageW.argtypes = (w.DWORD, w.UINT, w.WPARAM, w.LPARAM)
+
+
+class Hotkeys:
+    def __init__(self, bindings: dict[str, str], on_down, on_up, on_escape=lambda: None):
+        self.state = KeyState(bindings)
+        self.on_down, self.on_up, self.on_escape = on_down, on_up, on_escape
+        self._events: queue.Queue = queue.Queue()
+        self._tid = 0
+        self._ready = threading.Event()
+
+    def start(self) -> None:
+        threading.Thread(target=self._dispatch, daemon=True, name="heyjet-keys-dispatch").start()
+        threading.Thread(target=self._hook_loop, daemon=True, name="heyjet-keys").start()
+        self._ready.wait(3)
+
+    def _dispatch(self) -> None:
+        # handlers run here, never inside the hook: Windows unhooks slow hooks silently
+        while True:
+            kind, mode = self._events.get()
+            try:
+                if kind == "down":
+                    self.on_down(mode)
+                elif kind == "up":
+                    self.on_up(mode)
+                elif kind == "escape":
+                    self.on_escape()
+                elif kind == "call":
+                    mode()
+            except Exception:
+                pass
+
+    def _hook_loop(self) -> None:
+        self._tid = win32.kernel32.GetCurrentThreadId()
+
+        def proc(code, wparam, lparam):
+            if code == 0:
+                k = ctypes.cast(lparam, ctypes.POINTER(KBDLLHOOKSTRUCT)).contents
+                if k.dwExtraInfo != win32.INJECTED_TAG and wparam in (WM_KEYDOWN, WM_KEYUP,
+                                                                     WM_SYSKEYDOWN, WM_SYSKEYUP):
+                    swallow, actions = self.state.event(k.vkCode, wparam in (WM_KEYDOWN, WM_SYSKEYDOWN))
+                    for a in actions:
+                        self._events.put(a)
+                    if swallow:
+                        return 1
+            return u.CallNextHookEx(None, code, wparam, lparam)
+
+        self._proc = HOOKPROC(proc)  # keep a reference or ctypes frees it
+        self._hook = u.SetWindowsHookExW(WH_KEYBOARD_LL, self._proc, None, 0)
+        self._ready.set()
+        msg = w.MSG()
+        while u.GetMessageW(ctypes.byref(msg), None, 0, 0) > 0:
+            pass
+        u.UnhookWindowsHookEx(self._hook)
+
+    def set_bindings(self, bindings: dict[str, str]) -> None:
+        self.state.set_bindings(bindings)
+
+    def capture_next(self, callback) -> None:
+        """Next key pressed (with modifiers) is reported as a binding string instead of acting."""
+        self.state.capture_next(lambda name: self._events.put(("call", lambda: callback(name))))
+
+    def stop(self) -> None:
+        if self._tid:
+            u.PostThreadMessageW(self._tid, WM_QUIT, 0, 0)

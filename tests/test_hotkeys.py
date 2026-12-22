@@ -1,0 +1,84 @@
+import pytest
+
+from heyjet.hotkeys import KeyState, key_name, parse
+
+F9, F10, SPACE, LCTRL, LSHIFT, ESC = 0x78, 0x79, 0x20, 0xA2, 0xA0, 0x1B
+
+
+def test_parse_single_and_combo():
+    assert parse("f9") == (frozenset(), F9)
+    assert parse("Ctrl+Shift+Space") == (frozenset({"ctrl", "shift"}), SPACE)
+
+
+def test_parse_rejects_unknown_key():
+    with pytest.raises(ValueError):
+        parse("ctrl+banana")
+
+
+def test_key_name_roundtrip():
+    assert key_name(frozenset({"ctrl"}), SPACE) == "ctrl+space"
+    assert parse(key_name(frozenset({"shift", "ctrl"}), F10)) == (frozenset({"ctrl", "shift"}), F10)
+
+
+def test_hold_key_fires_down_once_and_up_and_is_suppressed():
+    ks = KeyState({"dictate": "f9"})
+    assert ks.event(F9, True) == (True, [("down", "dictate")])
+    assert ks.event(F9, True) == (True, [])          # auto-repeat swallowed
+    assert ks.event(F9, False) == (True, [("up", "dictate")])
+
+
+def test_unbound_keys_pass_through():
+    ks = KeyState({"dictate": "f9"})
+    assert ks.event(0x41, True) == (False, [])
+
+
+def test_combo_needs_its_modifiers():
+    ks = KeyState({"ask": "ctrl+space"})
+    assert ks.event(SPACE, True) == (False, [])
+    ks.event(SPACE, False)
+    assert ks.event(LCTRL, True) == (False, [])      # modifiers themselves are never swallowed
+    assert ks.event(SPACE, True) == (True, [("down", "ask")])
+    assert ks.event(LCTRL, False) == (False, [])
+    assert ks.event(SPACE, False) == (True, [("up", "ask")])  # up still matches after ctrl released
+
+
+def test_plain_key_binding_ignored_when_modifier_held():
+    ks = KeyState({"dictate": "f9"})
+    ks.event(LSHIFT, True)
+    assert ks.event(F9, True) == (False, [])
+
+
+def test_escape_reports_but_passes_through():
+    ks = KeyState({"dictate": "f9"})
+    assert ks.event(ESC, True) == (False, [("escape", None)])
+
+
+def test_capture_next_key_for_rebinding():
+    ks = KeyState({"dictate": "f9"})
+    got = []
+    ks.capture_next(got.append)
+    ks.event(LCTRL, True)
+    assert ks.event(F10, True) == (True, [])
+    assert got == ["ctrl+f10"]
+    assert ks.event(F10, False) == (True, [])        # its key-up is swallowed too
+
+
+@pytest.mark.skipif(not __import__("os").environ.get("HEYJET_DESKTOP_TESTS"), reason="needs a desktop")
+def test_real_hook_sees_physical_style_keys_and_ignores_our_own():
+    import time
+
+    from heyjet import win32
+    from heyjet.hotkeys import Hotkeys
+    got = []
+    hk = Hotkeys({"dictate": "f9"}, lambda m: got.append(("down", m)), lambda m: got.append(("up", m)))
+    hk.start()
+    try:
+        import ctypes
+        raw = (win32.INPUT * 2)(*(win32.INPUT(type=1, u=win32._INPUTUNION(ki=win32.KEYBDINPUT(
+            wVk=F9, dwFlags=f))) for f in (0, win32.KEYEVENTF_KEYUP)))  # untagged: like a real keyboard
+        win32.user32.SendInput(2, raw, ctypes.sizeof(win32.INPUT))
+        win32.send_keys((F9, False), (F9, True))  # tagged: must be ignored
+        time.sleep(0.3)
+        assert got == [("down", "dictate"), ("up", "dictate")]
+    finally:
+        hk.stop()
