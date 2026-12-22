@@ -53,6 +53,12 @@ class Recorder:
                                       **_open_args(self.device))
         self._stream.start()
 
+    def snapshot(self) -> np.ndarray:
+        """Everything recorded so far, while still recording."""
+        with self._lock:
+            chunks = list(self._chunks)
+        return np.concatenate(chunks) if chunks else np.zeros(0, dtype=np.float32)
+
     def stop(self) -> np.ndarray:
         if self._stream:
             self._stream.stop()

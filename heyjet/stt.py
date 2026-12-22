@@ -70,3 +70,73 @@ class Transcriber:
         if text.lower() in HALLUCINATIONS:
             return "", info.language
         return text, info.language
+
+
+class Live:
+    """Transcribes a dictation while it is still being spoken: each time a pause follows at
+    least MIN_S of new audio, the finished part is transcribed in the background. When the key
+    is released only the tail is left, so long dictations no longer wait on Whisper."""
+
+    MIN_S = 4.0      # never transcribe pieces shorter than this (Whisper needs context)
+    PAUSE_S = 0.5    # a cut needs this much quiet, so words are never split
+    FRAME_S = 0.05
+    POLL_S = 0.3
+
+    def __init__(self, transcriber, language: str = "auto", vocabulary=()):
+        self.tr, self.language, self.vocabulary = transcriber, language, list(vocabulary)
+        self.done = 0            # samples already transcribed
+        self.parts: list[str] = []
+        self.lang = ""           # found by the first piece, kept for the rest
+        self._lock = threading.Lock()
+        self._stop = threading.Event()
+
+    def start(self, snapshot) -> "Live":
+        def poll():
+            while not self._stop.wait(self.POLL_S):
+                try:
+                    self.step(snapshot())
+                except Exception:
+                    return  # finish() still transcribes everything that's left
+        threading.Thread(target=poll, daemon=True, name="heyjet-live-stt").start()
+        return self
+
+    def _cut(self, audio: np.ndarray) -> int | None:
+        region = audio[self.done:]
+        f = int(self.FRAME_S * RATE)
+        n = len(region) // f
+        if len(region) < self.MIN_S * RATE or n == 0:
+            return None
+        rms = np.sqrt(np.mean(np.square(region[:n * f].reshape(n, f)), axis=1))
+        quiet = rms < max(0.003, 0.25 * float(np.percentile(rms, 75)))
+        need, run, best = int(self.PAUSE_S / self.FRAME_S), 0, None
+        for i in range(n):
+            run = run + 1 if quiet[i] else 0
+            if run >= need:
+                cut = (i - run + 1 + need // 2) * f  # inside the pause, after the speech before it
+                if cut >= self.MIN_S * RATE:
+                    best = cut
+        return None if best is None else self.done + best
+
+    def _take(self, piece: np.ndarray) -> None:
+        text, lang = self.tr.transcribe(piece, self.lang or self.language, self.vocabulary)
+        if text:
+            self.parts.append(text)
+        if lang and not self.lang:
+            self.lang = lang
+
+    def step(self, audio: np.ndarray) -> None:
+        with self._lock:
+            if self._stop.is_set():
+                return
+            cut = self._cut(audio)
+            if cut is not None:
+                self._take(audio[self.done:cut])
+                self.done = cut
+
+    def finish(self, audio: np.ndarray) -> tuple[str, str]:
+        self._stop.set()
+        with self._lock:  # waits for a piece still being transcribed
+            tail = audio[self.done:]
+            if tail.size:
+                self._take(tail)
+            return " ".join(self.parts).strip(), self.lang

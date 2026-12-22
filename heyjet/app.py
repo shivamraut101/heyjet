@@ -1,6 +1,8 @@
 """The pipeline: key down -> listen (and look) -> key up -> transcribe -> Claude -> paste / speak."""
 import re
 import threading
+
+import numpy as np
 import time
 from collections import deque
 from dataclasses import dataclass
@@ -8,6 +10,7 @@ from pathlib import Path
 
 from . import brain as brain_mod
 from . import actions, privacy, vocab
+from .stt import Live
 
 ASK_MEMORY_SECONDS = 600   # a conversation ends after 10 minutes without a question
 ASK_MEMORY_TURNS = 8
@@ -48,6 +51,7 @@ class App:
         self._timing: dict = {}
         self._req = 0  # request generation: a late screenshot thread checks it before acting
         self.pending: dict | None = None  # an action Claude proposed, waiting for confirmation
+        self._live: Live | None = None    # transcribes finished sentences while the key is held
         self.run_action = actions.run
 
     # --- key events (called from the hotkey thread) ---------------------------
@@ -81,6 +85,10 @@ class App:
             self._busy.release()
             self.ui.state("error", text=f"Microphone unavailable: {e}")
             return
+        self._live = None
+        if self.background and hasattr(self.recorder, "snapshot"):
+            self._live = Live(self.transcriber, self.settings.get("language", "auto"),
+                              self.settings.get("vocabulary") or []).start(self.recorder.snapshot)
         target = self.screen.foreground()
         looking = mode in SCREEN_MODES
         self.ui.state("listening", mode=mode, screen=looking, app=target.title)
@@ -101,6 +109,9 @@ class App:
         try:
             audio = self.recorder.stop()
         except Exception as e:  # e.g. the mic was unplugged mid-hold
+            if self._live:
+                self._live.finish(np.zeros(0, dtype=np.float32))
+                self._live = None
             self._req += 1
             self._shot = None
             self.border.hide()
@@ -198,8 +209,12 @@ class App:
                 return
             self.ui.state("thinking", mode=mode)
             t = time.monotonic()
-            raw, lang = self.transcriber.transcribe(audio, s.get("language", "auto"), s.get("vocabulary", []))
-            self._timing = {"audio_s": round(audio.size / 16000, 2), "stt_ms": int((time.monotonic() - t) * 1000),
+            live, self._live = self._live, None
+            if live:
+                raw, lang = live.finish(audio)  # only the part after the last pause is left
+            else:
+                raw, lang = self.transcriber.transcribe(audio, s.get("language", "auto"), s.get("vocabulary", []))
+            self._timing = {"live": live is not None,"audio_s": round(audio.size / 16000, 2), "stt_ms": int((time.monotonic() - t) * 1000),
                             "stop_ms": getattr(self, "_stop_ms", 0),
                             "queue_ms": int((t - getattr(self, "_t_up", t)) * 1000)}
             if not raw:

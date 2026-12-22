@@ -507,3 +507,20 @@ def test_buttons_on_the_card_confirm_or_cancel():
     press(app, "ask")
     app.confirm(True)
     assert len(ran) == 1
+
+
+# --- v2 feature 7: transcribing while talking -------------------------------------------
+def test_dictation_transcribes_live_when_running_for_real():
+    import threading
+
+    class SnapRecorder(FakeRecorder):
+        def snapshot(self):
+            return self.audio
+
+    app, p, pasted = make(recorder=SnapRecorder(), background=True)
+    done = threading.Event()
+    p["ui"].state = (lambda orig: lambda n, **d: (orig(n, **d), n in ("done", "error") and done.set()))(p["ui"].state)
+    app.on_down("dictate")
+    app.on_up("dictate")
+    assert done.wait(5)
+    assert pasted == ["hello there"] and app._timing.get("live") is True
