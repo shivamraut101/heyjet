@@ -49,6 +49,7 @@ class KeyState:
 
     def __init__(self, bindings: dict[str, str]):
         self.enabled = True  # False while paused: every key passes through untouched
+        self.repeats_seen = False  # set once a held key auto-repeats through the hook
         self.set_bindings(bindings)
         self._held_mods: set[int] = set()
         self._active: dict[int, str] = {}   # vk -> mode currently held down
@@ -78,6 +79,8 @@ class KeyState:
         none within `first_repeat` + `gap` of the press, or none within `gap` once repeating."""
         out = []
         for vk, (pressed, last) in list(self._seen.items()):
+            if last == pressed and not self.repeats_seen:
+                continue  # never cut a hold short until auto-repeat is known to reach us
             limit = first_repeat + gap if last == pressed else gap
             if now - last > limit:
                 self._seen.pop(vk, None)
@@ -107,6 +110,7 @@ class KeyState:
         if vk in self._active:
             if down:
                 self._seen[vk] = (self._seen.get(vk, (now, now))[0], now)
+                self.repeats_seen = True
                 return True, []                      # auto-repeat while held
             self._seen.pop(vk, None)
             return True, [("up", self._active.pop(vk))]

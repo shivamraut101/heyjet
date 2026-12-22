@@ -100,7 +100,18 @@ def test_stale_hold_is_released_when_auto_repeat_stops():
 def test_hold_without_any_repeat_is_released_after_first_repeat_window():
     ks = KeyState({"dictate": "f9"})
     ks.event(F9, True, now=0.0)
-    assert ks.release_stale(now=1.3, first_repeat=0.5, gap=0.35) == [("up", "dictate")]
+    ks.event(F9, True, now=0.5)           # this keyboard is known to auto-repeat
+    ks.event(F9, False, now=0.6)
+    ks.event(F9, True, now=1.0)
+    assert ks.release_stale(now=2.3, first_repeat=0.5, gap=0.35) == [("up", "dictate")]
+
+
+def test_never_cut_a_hold_short_before_auto_repeat_has_been_seen():
+    # if this keyboard or input path never auto-repeats, ending holds early would break every
+    # dictation; only act once repeats are known to arrive
+    ks = KeyState({"dictate": "f9"})
+    ks.event(F9, True, now=0.0)
+    assert ks.release_stale(now=30.0, first_repeat=0.5, gap=0.35) == []
 
 
 def test_disabled_state_passes_every_key_through():

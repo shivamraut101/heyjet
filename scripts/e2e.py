@@ -78,12 +78,15 @@ def key(vk, up):
 
 
 def hold(vk, clip):
+    """Hold like a real keyboard: one key-down, then auto-repeat (heyjet treats a stop in
+    the repeats as a missed key-up), then the key-up."""
     focus_target()
     key(vk, False)
     pump(0.3)
     sd.play(*clip)
     while sd.get_stream().active:
-        pump(0.05)
+        key(vk, False)  # auto-repeat
+        pump(0.033)
     pump(0.3)
     key(vk, True)
 
