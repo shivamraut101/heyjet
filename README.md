@@ -88,7 +88,7 @@ Fix a dictation in **History** (Edit, change the word, Save) and heyjet learns t
 
 - **A red border means heyjet is looking.** It surrounds exactly what is captured, from the moment you press F10 or F8 until Claude answers. Red is never used for anything else in heyjet.
 - **Private windows are never captured.** Password managers, InPrivate and Incognito windows, sign-in prompts, banking and payment apps, plus any words you add. With "whole desktop" capture, matching windows are blacked out.
-- **Secrets are blacked out before anything leaves your PC.** Windows' built-in OCR finds card numbers (Luhn-checked), OTPs, CVVs, PAN, Aadhaar and account numbers, API keys (Anthropic/OpenAI, GitHub, AWS, Slack, Google, JWTs, private keys) and `password:` or `token:` lines, then covers them. A selection that looks like a secret isn't sent either.
+- **Secrets are blacked out before anything leaves your PC.** Windows' built-in OCR finds card numbers (Luhn-checked), OTPs, CVVs, PAN, Aadhaar and account numbers, API keys (Anthropic/OpenAI, GitHub, AWS, Slack, Google, JWTs, private keys) and `password:` or `token:` lines, then covers them. Windows OCR silently skips some text (testing found it can't read a card number like 4111 1111 1111 1111), so **any text-shaped area OCR couldn't read is blacked out too**: if heyjet can't check it, it doesn't send it. A selection that looks like a secret isn't sent either.
 - **Screenshots are never saved.** They're downscaled, held in memory and sent once. The Privacy page lists when and where heyjet looked, and what it blocked or hid.
 
 OCR redaction reads English script only; Hindi text on screen is not scanned for secrets.

@@ -99,13 +99,57 @@ def ocr_lines(img: Image.Image):
             for t, words in lines]
 
 
+def unread_text_boxes(img: Image.Image, lines) -> list[tuple[int, int, int, int]]:
+    """Text-shaped strips OCR didn't read. Windows OCR silently skips some text (a card number
+    like 4111 1111 1111 1111, long keys after a label), and text heyjet can't read is text it
+    can't check, so these get blacked out too. Text-shaped: rows of sharp edges 8-48 px tall
+    and at least 4x as wide, with letter-like edge density (photos and big images don't fit)."""
+    import numpy as np
+    a = np.asarray(img.convert("L"), dtype=np.int16)
+    edge = np.abs(np.diff(a, axis=1)) > 60
+    for _, words in lines:  # what OCR did read is accounted for
+        for x, y, w, h in words:
+            edge[max(0, int(y - 4)):int(y + h + 4), max(0, int(x - 4)):int(x + w + 4)] = False
+    inky = edge.sum(axis=1) >= 4
+    boxes, y, rows = [], 0, len(inky)
+    while y < rows:
+        if not inky[y]:
+            y += 1
+            continue
+        top = y
+        while y < rows and inky[y]:
+            y += 1
+        h = y - top
+        if not 8 <= h <= 48:
+            continue
+        xs = np.flatnonzero(edge[top:y].any(axis=0))
+        if not xs.size:
+            continue
+        runs, start, prev = [], xs[0], xs[0]
+        for x in xs[1:]:
+            if x - prev > 2 * h:
+                runs.append((start, prev))
+                start = x
+            prev = x
+        runs.append((start, prev))
+        for x0, x1 in runs:
+            if x1 - x0 >= 4 * h and 0.04 <= edge[top:y, x0:x1 + 1].mean() <= 0.6:
+                boxes.append((int(x0) - 4, top - 4, int(x1) + 4, y + 4))
+    return boxes
+
+
 def redact(img: Image.Image) -> tuple[Image.Image, int]:
-    """Black out secret-looking lines. Returns (image, count); count is -1 if OCR failed,
-    in which case the image is returned unchanged and the caller must log it."""
+    """Black out secret-looking lines, and any text OCR couldn't read. Returns (image, count);
+    count is -1 if OCR failed, in which case the image is returned unchanged and the caller
+    must log it."""
     try:
         lines = ocr_lines(img)
     except Exception:
         return img, -1
+    try:
+        unread = unread_text_boxes(img, lines)
+    except Exception:
+        unread = []
     hits: set[int] = set()
     for i, (text, _) in enumerate(lines):
         if find_secrets(text):
@@ -113,10 +157,12 @@ def redact(img: Image.Image) -> tuple[Image.Image, int]:
         elif i + 1 < len(lines) and find_secrets(text + " " + lines[i + 1][0]) \
                 and not find_secrets(lines[i + 1][0]):
             hits.update((i, i + 1))  # label and value on separate lines ("OTP" / "482913")
-    if not hits:
+    if not hits and not unread:
         return img, 0
     out = img.copy()
     draw = ImageDraw.Draw(out)
+    for box in unread:
+        draw.rectangle(box, fill="black")
     for i in hits:
         words = lines[i][1]
         if not words:
@@ -126,7 +172,7 @@ def redact(img: Image.Image) -> tuple[Image.Image, int]:
         x1 = max(x + w for x, y, w, h in words) + 6
         y1 = max(y + h for x, y, w, h in words) + 6
         draw.rectangle((x0, y0, x1, y1), fill="black")
-    return out, len(hits)
+    return out, len(hits) + len(unread)
 
 
 def mask(img: Image.Image, rects: list[tuple[int, int, int, int]]) -> Image.Image:

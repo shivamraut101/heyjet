@@ -351,7 +351,7 @@
     <ul class="promises">
       <li><b>Only when you hold a key</b><span>The dictate key never looks. The screen and ask keys capture once, when you press them.</span></li>
       <li><b>Private windows are skipped</b><span>Password managers, private browsing, sign-in prompts, banking and payment apps, plus anything you add in Settings.</span></li>
-      <li><b>Secrets are blacked out</b><span>Windows' built-in text recognition finds card numbers, OTPs, PAN and Aadhaar numbers, API keys and lines labelled password or token, and covers them before anything leaves your PC. It reads English script only.</span></li>
+      <li><b>Secrets are blacked out</b><span>Windows' built-in text recognition finds card numbers, OTPs, PAN and Aadhaar numbers, API keys and lines labelled password or token, and covers them before anything leaves your PC. Any text it can't read is blacked out too. It reads English script only.</span></li>
       <li><b>Nothing is saved</b><span>Screenshots stay in memory and are sent once to Claude. This page keeps only a note of when and where.</span></li>
     </ul>
     <h2>Every time heyjet looked</h2>
@@ -611,7 +611,7 @@ async function loadPrivacy() {
       what.className = "shared";
       const bits = [e.scope === "desktop" ? "Shared the desktop" : "Shared this window"];
       if (e.masked) bits.push(`${e.masked} private window${e.masked === 1 ? "" : "s"} blacked out`);
-      if (e.redactions > 0) bits.push(`${e.redactions} secret${e.redactions === 1 ? "" : "s"} hidden`);
+      if (e.redactions > 0) bits.push(`${e.redactions} part${e.redactions === 1 ? "" : "s"} blacked out`);
       what.textContent = bits.join(", ");
       if (e.redactions === -1) { const w = document.createElement("div"); w.className = "warn"; w.textContent = "Text recognition was unavailable, so nothing was blacked out."; what.append(w); }
     }
