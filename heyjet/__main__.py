@@ -286,9 +286,9 @@ def main() -> None:
         while True:
             who = activity["who"]
             if tray and who:
-                red = activity["seeing"] or bool(meeting["m"])
-                frames = cache.setdefault((who, red), tray_frames(CLOCKWISE if who == "you" else ANTICLOCKWISE,
-                                                                  recording=red))
+                seeing, rec = activity["seeing"], bool(meeting["m"])
+                frames = cache.setdefault((who, seeing, rec), tray_frames(
+                    CLOCKWISE if who == "you" else ANTICLOCKWISE, recording=rec, seeing=seeing))
                 tray.icon = frames[i % len(frames)]
                 i += 1
                 time.sleep(0.1)

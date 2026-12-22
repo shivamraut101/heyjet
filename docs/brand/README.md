@@ -25,7 +25,8 @@ One page, so the brand stays itself as heyjet changes. Every asset here is drawn
 | Light circling **clockwise** | heyjet is listening. In the pill it follows your voice: it moves while you speak, rests when you pause, and glows with your volume. | pill, tray |
 | Light circling **anticlockwise** | heyjet is talking | pill, tray |
 | Light **breathing** | heyjet is thinking | pill |
-| Light **red** | heyjet is looking at your screen, or recording a meeting | pill, tray, sidebar |
+| **Red key, white light** | heyjet is looking at your screen right now. Loud on purpose, and only for the seconds it looks. The light still circles with your voice. | pill, tray |
+| Light **red** on the white key | a meeting is being recorded. Calm on purpose, because it can last an hour. | tray, sidebar |
 | Key **grey** | heyjet's keys are paused | tray, sidebar |
 
 **Motion rules:** the light glides to a corner, then pauses (about 45% gliding, 55% resting). There's no bounce, no overshoot and no spinning. A full lap at a steady pace takes 2.4 s. With "reduce motion" turned on, the light stays still and only glows.
@@ -37,7 +38,7 @@ One page, so the brand stays itself as heyjet changes. Every asset here is drawn
 | Volt blue | `#3D5AFE` | the light, buttons, links: everything you can click |
 | Blue gradient | `#7C96FF` → `#3852F0` | **the mark's tile only**; app surfaces stay flat |
 | Ink | `#0E0F13` | text, the pill |
-| Signal red | `#FF3B30` | **only** "seeing your screen" and "recording"; never decoration |
+| Signal red | `#FF3B30` (base `#C42A21`) | **only** "seeing your screen" (the whole key) and "recording" (the light); never decoration |
 | Greys | `#F5F6F8`, `#E6E7EB`, `#5E6270` | backgrounds, lines, secondary text |
 
 ## Type

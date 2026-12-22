@@ -2,8 +2,10 @@
 
 The mark is "the Held Key": you summon heyjet by holding a key, so the mark is that key,
 pressed, with its light on. The light is heyjet's body language wherever the mark appears:
-it hops corner to corner clockwise while you speak and anticlockwise while heyjet speaks;
-blue = ready, red = seeing your screen or recording a meeting, grey = paused.
+it hops corner to corner clockwise while you speak and anticlockwise while heyjet speaks.
+The whole key turns red, with a white light, while heyjet looks at your screen (loud, and only
+for seconds); a red light on the white key means a meeting is being recorded (calm, for an
+hour if need be); grey = paused.
 Volt blue, white and ink; Archivo is the brand typeface.
 """
 import re
@@ -18,6 +20,7 @@ INK = (14, 15, 19)         # #0E0F13  text, the pill
 WHITE = (255, 255, 255)    # the key's face
 KEYSIDE = (196, 200, 214)  # #C4C8D6  the key's side
 SEEING = (255, 59, 48)     # #FF3B30  "heyjet is looking at your screen" and "recording"
+SEEING_SIDE = (196, 42, 33)  # #C42A21  the red key's base
 STONE = (150, 153, 162)    # paused
 
 FACE = (9, 10, 55, 46)     # the key's top, in a 64-unit box: a big, friendly key
@@ -31,7 +34,7 @@ ANTICLOCKWISE = [0, 3, 2, 1]   # heyjet is speaking
 FONT = Path(__file__).parent / "ui" / "fonts" / "Archivo.ttf"
 
 
-def mark(size: int = 64, *, paused: bool = False, recording: bool = False,
+def mark(size: int = 64, *, paused: bool = False, recording: bool = False, seeing: bool = False,
          press: float = 0.0, light: tuple | None = None, glow: float = 0.0,
          at: tuple[float, float] | None = None) -> Image.Image:
     """press: 0 = at rest, 1 = held down; glow: 0..1, a ring of light around the lamp;
@@ -40,7 +43,8 @@ def mark(size: int = 64, *, paused: bool = False, recording: bool = False,
     k = size * s / 64
     img = Image.new("RGBA", (size * s, size * s), (0, 0, 0, 0))
     d = ImageDraw.Draw(img)
-    lamp = light or (STONE if paused else SEEING if recording else VOLT)
+    lamp = light or (WHITE if seeing else STONE if paused else SEEING if recording else VOLT)
+    face, base = (SEEING, SEEING_SIDE) if seeing else (WHITE, KEYSIDE)
     dy = 4.5 * press  # the face sinks into the key's body
     top, bottom = ((170, 172, 180), (140, 143, 152)) if paused else (SKY_TOP, SKY_BOTTOM)
     full = size * s
@@ -56,9 +60,9 @@ def mark(size: int = 64, *, paused: bool = False, recording: bool = False,
                                              radius=13 * k, fill=(10, 20, 80, 70))
     img.alpha_composite(shadow.filter(ImageFilter.GaussianBlur(2.2 * k)))
     d = ImageDraw.Draw(img)
-    d.rounded_rectangle(tuple(v * k for v in SIDE), radius=13 * k, fill=KEYSIDE + (255,))
+    d.rounded_rectangle(tuple(v * k for v in SIDE), radius=13 * k, fill=base + (255,))
     x0, y0, x1, y1 = FACE
-    d.rounded_rectangle((x0 * k, (y0 + dy) * k, x1 * k, (y1 + dy) * k), radius=13 * k, fill=WHITE + (255,))
+    d.rounded_rectangle((x0 * k, (y0 + dy) * k, x1 * k, (y1 + dy) * k), radius=13 * k, fill=face + (255,))
     lx0, ly0, lx1, ly1 = LIGHT
     if at:
         lx0, ly0 = at
@@ -132,9 +136,9 @@ def animate(path, *, height: int = 140, word: str = "heyjet", background=(255, 2
     pal[0].save(path, save_all=True, append_images=pal[1:], duration=durations, loop=0, optimize=True)
 
 
-def tray_frames(order, *, recording: bool = False, steps: int = 4) -> list[Image.Image]:
+def tray_frames(order, *, recording: bool = False, seeing: bool = False, steps: int = 4) -> list[Image.Image]:
     """Tray-icon frames of the light hopping one lap around the key (`steps` per corner)."""
-    return [mark(64, recording=recording, at=light_path(order, i / steps)) for i in range(4 * steps)]
+    return [mark(64, recording=recording, seeing=seeing, at=light_path(order, i / steps)) for i in range(4 * steps)]
 
 
 def key_css(px: float, sel: str) -> str:

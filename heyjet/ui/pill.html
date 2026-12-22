@@ -55,7 +55,10 @@
   .listening .lamp { transition: box-shadow 90ms linear; }  /* moved by script, following your voice */
   .speaking .lamp, .reading .lamp { animation: key-ccw 2.4s ease-in-out infinite; }
   .thinking .lamp { animation: breathe 1s ease-in-out infinite; }
-  .seeing .lamp { background: var(--seeing); }
+  /* seeing your screen: the whole key turns red, its light white (loud, and only for seconds) */
+  .seeing .key .face { background: var(--seeing); }
+  .seeing .key::before { background: #c42a21; }
+  .seeing .lamp { background: #fff; }
 
   @keyframes breathe { 50% { transform: scale(1.35); opacity: .7; } }
 
@@ -158,7 +161,7 @@
     lamp.style.top = (a[1] + (b[1] - a[1]) * e).toFixed(2) + "px";
   }
   function glow() {
-    const rgb = pill.classList.contains("seeing") ? "255, 59, 48" : "143, 161, 255";
+    const rgb = pill.classList.contains("seeing") ? "255, 255, 255" : "143, 161, 255";
     lamp.style.boxShadow = energy > 0.03 ? `0 0 0 ${(1 + 5 * energy).toFixed(1)}px rgba(${rgb}, ${(0.2 + 0.35 * energy).toFixed(2)})` : "none";
   }
   function follow(now) {
