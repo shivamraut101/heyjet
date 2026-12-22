@@ -1,0 +1,193 @@
+"""The pipeline: key down -> listen (and look) -> key up -> transcribe -> Claude -> paste / speak."""
+import threading
+import time
+from collections import deque
+from dataclasses import dataclass
+
+from . import brain as brain_mod
+from . import privacy
+
+ASK_MEMORY_SECONDS = 180
+ASK_MEMORY_TURNS = 2
+HOLD_MODES = ("dictate", "dictate_screen", "ask")
+SCREEN_MODES = ("dictate_screen", "ask")
+
+
+@dataclass
+class Shot:
+    jpeg: bytes | None
+    app: str
+    denied: str | None = None      # deny-list rule that blocked the capture
+    redactions: int = 0            # -1: OCR unavailable
+    masked: int = 0                # windows blacked out (desktop scope)
+
+
+class App:
+    def __init__(self, *, ui, settings, recorder, transcriber, brain, voice, border, screen,
+                 redact=privacy.redact, paste, read_selection, log=True, background=True):
+        self.ui, self.settings = ui, settings
+        self.recorder, self.transcriber, self.brain, self.voice = recorder, transcriber, brain, voice
+        self.border, self.screen, self.redact = border, screen, redact
+        self.paste, self.read_selection = paste, read_selection
+        self.log, self.background = log, background
+        self.paused = False
+        self._busy = threading.Lock()
+        self._mode: str | None = None
+        self._t0 = 0.0
+        self._shot: Shot | None = None
+        self._shot_thread: threading.Thread | None = None
+        self._asks: deque = deque(maxlen=ASK_MEMORY_TURNS)
+
+    # --- key events (called from the hotkey thread) ---------------------------
+    def on_down(self, mode: str) -> None:
+        if self.paused:
+            return
+        if mode == "read":
+            if self.voice.speaking:
+                self.voice.stop()
+            else:
+                self._run(self._read_aloud)
+            return
+        if mode not in HOLD_MODES:
+            return
+        if not self._busy.acquire(blocking=False):
+            self.ui.state("notice", text="Still working on the last one…")
+            return
+        self._mode, self._t0, self._shot = mode, time.monotonic(), None
+        if self.voice.speaking:
+            self.voice.stop()
+        try:
+            self.recorder.start()
+        except Exception as e:
+            self._mode = None
+            self._busy.release()
+            self.ui.state("error", text=f"Microphone unavailable: {e}")
+            return
+        target = self.screen.foreground()
+        looking = mode in SCREEN_MODES
+        self.ui.state("listening", mode=mode, screen=looking, app=target.title)
+        if looking:
+            # capture while the user is still talking: the screen they are looking at now
+            if self.background:
+                self._shot_thread = threading.Thread(target=self._take_shot, args=(target,), daemon=True)
+                self._shot_thread.start()
+            else:
+                self._take_shot(target)
+
+    def on_up(self, mode: str) -> None:
+        if mode != self._mode:
+            return
+        self._mode = None
+        audio = self.recorder.stop()
+        self._run(self._process, mode, audio)
+
+    def stop_speaking(self) -> bool:
+        if self.voice.speaking:
+            self.voice.stop()
+            return True
+        return False
+
+    def _run(self, fn, *args):
+        if self.background:
+            threading.Thread(target=fn, args=args, daemon=True).start()
+        else:
+            fn(*args)
+
+    # --- screen -----------------------------------------------------------------
+    def _take_shot(self, target) -> None:
+        s = self.settings
+        try:
+            if s.get("capture_scope") == "desktop":
+                self.border.show(self.screen.virtual_screen())
+                img, rules = self.screen.capture_desktop(s["deny_list"])
+                img, n = self.redact(img)
+                self._shot = Shot(self.screen.to_jpeg(img), target.app, redactions=n, masked=len(rules))
+                return
+            rule = privacy.deny_rule(target.title, target.process, s["deny_list"])
+            if rule:
+                self._shot = Shot(None, target.app, denied=rule)
+                self.ui.state("notice", text="Private window — screen not shared")
+                return
+            self.border.show(target.rect)
+            img, n = self.redact(self.screen.capture_window(target.hwnd))
+            self._shot = Shot(self.screen.to_jpeg(img), target.app, redactions=n)
+        except Exception as e:
+            self.border.hide()
+            self._shot = Shot(None, target.app)
+            self.ui.state("notice", text=f"Couldn't see the screen ({type(e).__name__}) — text only")
+
+    # --- pipeline -----------------------------------------------------------------
+    def _process(self, mode: str, audio) -> None:
+        s = self.settings
+        try:
+            if self._shot_thread:
+                self._shot_thread.join(5)
+                self._shot_thread = None
+            self.ui.state("thinking", mode=mode)
+            raw, lang = self.transcriber.transcribe(audio, s.get("language", "auto"), s.get("vocabulary", []))
+            if not raw:
+                self.ui.state("idle")
+                return
+            shot = self._shot if mode in SCREEN_MODES else None
+            app_name = shot.app if shot else self.screen.foreground().app
+            image = shot.jpeg if shot else None
+            if shot and self.log:
+                from . import store
+                store.append_privacy({"mode": mode, "app": shot.app, "sent": image is not None,
+                                      "denied": shot.denied, "redactions": shot.redactions,
+                                      "masked": shot.masked, "scope": s.get("capture_scope")})
+            if mode == "ask":
+                self._ask(raw, app_name, image)
+            else:
+                self._dictate(mode, raw, lang, app_name, image)
+        except Exception as e:  # never leave the pill stuck
+            self.ui.state("error", text=str(e)[:160])
+        finally:
+            self.border.hide()
+            self._shot = None
+            self._busy.release()
+
+    def _dictate(self, mode, raw, lang, app_name, image) -> None:
+        s = self.settings
+        text = raw
+        use_claude = (mode == "dictate_screen" or brain_mod.needs_claude(raw)
+                      or (lang == "hi" and s.get("hindi_script") == "roman"))
+        if use_claude:
+            try:
+                text = self.brain.ask("dictate", raw, app_name, image,
+                                      script=s.get("hindi_script", "roman")) or raw
+            except brain_mod.BrainError:
+                self.ui.state("notice", text="Claude unavailable — pasted raw text")
+        status = self.paste(text)
+        if status == "clipboard":
+            self.ui.state("notice", text="This app blocks typing — press Ctrl+V to paste")
+        ms = int((time.monotonic() - self._t0) * 1000)
+        self.ui.state("done", mode=mode, text=text, ms=ms)
+        if self.log and s.get("history", True):
+            from . import store
+            store.append_history({"mode": mode, "raw": raw, "text": text, "app": app_name,
+                                  "claude": use_claude, "screen": image is not None, "ms": ms})
+
+    def _ask(self, question, app_name, image) -> None:
+        now = time.monotonic()
+        context = [(q, a) for q, a, t in self._asks if now - t < ASK_MEMORY_SECONDS]
+        try:
+            answer = self.brain.ask("ask", question, app_name, image, context=context)
+        except brain_mod.BrainError as e:
+            self.ui.state("error", text=f"Claude unavailable: {e}")
+            return
+        self._asks.append((question, answer, now))
+        self.ui.state("answer", question=question, text=answer)
+        self.voice.speak(answer, self.settings)
+        if self.log and self.settings.get("history", True):
+            from . import store
+            store.append_history({"mode": "ask", "raw": question, "text": answer, "app": app_name,
+                                  "claude": True, "screen": image is not None})
+
+    def _read_aloud(self) -> None:
+        text = self.read_selection()
+        if not text:
+            self.ui.state("notice", text="Select some text first, then press the read key")
+            return
+        self.ui.state("reading", text=text[:120])
+        self.voice.speak(text, self.settings)

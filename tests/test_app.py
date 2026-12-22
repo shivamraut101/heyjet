@@ -1,0 +1,229 @@
+import numpy as np
+import pytest
+
+from heyjet.app import App
+from heyjet.brain import BrainError
+from heyjet.screen import Target
+from heyjet.store import DEFAULTS
+
+SPEECH = np.ones(16000, dtype=np.float32) * 0.1
+
+
+class FakeUi:
+    def __init__(self):
+        self.events = []
+
+    def state(self, name, **data):
+        self.events.append((name, data))
+
+    def names(self):
+        return [n for n, _ in self.events]
+
+
+class FakeRecorder:
+    def __init__(self, audio=SPEECH):
+        self.audio = audio
+        self.started = 0
+
+    def start(self):
+        self.started += 1
+
+    def stop(self):
+        return self.audio
+
+
+class FakeTranscriber:
+    def __init__(self, text="hello there", lang="en"):
+        self.text, self.lang = text, lang
+
+    def transcribe(self, audio, language="auto", vocabulary=()):
+        return self.text, self.lang
+
+
+class FakeBrain:
+    def __init__(self, reply="Cleaned.", error=False):
+        self.reply, self.error, self.calls = reply, error, []
+
+    def ask(self, mode, text, app, image=None, **kw):
+        self.calls.append((mode, text, app, image, kw))
+        if self.error:
+            raise BrainError("boom")
+        return self.reply
+
+
+class FakeBorder:
+    def __init__(self):
+        self.shown, self.visible = [], False
+
+    def show(self, rect):
+        self.shown.append(rect)
+        self.visible = True
+
+    def hide(self):
+        self.visible = False
+
+
+class FakeScreen:
+    def __init__(self, title="Inbox - Gmail", process="chrome.exe"):
+        self.target = Target(1, title, process, (0, 0, 100, 100))
+        self.captured = 0
+
+    def foreground(self):
+        return self.target
+
+    def capture_window(self, hwnd):
+        self.captured += 1
+        from PIL import Image
+        return Image.new("RGB", (10, 10))
+
+    def capture_desktop(self, deny_list):
+        self.captured += 1
+        from PIL import Image
+        return Image.new("RGB", (10, 10)), []
+
+    def to_jpeg(self, img):
+        return b"jpeg"
+
+    def virtual_screen(self):
+        return (0, 0, 100, 100)
+
+
+class FakeVoice:
+    def __init__(self):
+        self.said, self.speaking = [], False
+
+    def speak(self, text, settings):
+        self.said.append(text)
+
+    def stop(self):
+        self.speaking = False
+
+
+def make(**over):
+    pasted = []
+    parts = dict(ui=FakeUi(), settings={**DEFAULTS}, recorder=FakeRecorder(),
+                 transcriber=FakeTranscriber(), brain=FakeBrain(), voice=FakeVoice(),
+                 border=FakeBorder(), screen=FakeScreen(),
+                 redact=lambda img: (img, 0), paste=lambda t: pasted.append(t) or "pasted",
+                 read_selection=lambda: "selected words", log=False, background=False)
+    parts.update(over)
+    app = App(**parts)
+    return app, parts, pasted
+
+
+def press(app, mode):
+    app.on_down(mode)
+    app.on_up(mode)
+
+
+def test_short_clean_dictation_skips_claude():
+    app, p, pasted = make()
+    press(app, "dictate")
+    assert pasted == ["hello there"]
+    assert p["brain"].calls == []
+    assert p["ui"].names()[0] == "listening" and "done" in p["ui"].names()
+
+
+def test_messy_dictation_goes_through_claude():
+    app, p, pasted = make(transcriber=FakeTranscriber("um so uh meet at 5 no wait 6"))
+    press(app, "dictate")
+    assert pasted == ["Cleaned."]
+    assert p["brain"].calls[0][0] == "dictate"
+
+
+def test_hindi_with_roman_script_always_uses_claude():
+    app, p, pasted = make(transcriber=FakeTranscriber("नमस्ते", "hi"))
+    press(app, "dictate")
+    assert p["brain"].calls and pasted == ["Cleaned."]
+
+
+def test_claude_failure_pastes_raw_text_with_notice():
+    app, p, pasted = make(transcriber=FakeTranscriber("um like this is long enough to need claude"),
+                          brain=FakeBrain(error=True))
+    press(app, "dictate")
+    assert pasted == ["um like this is long enough to need claude"]
+    assert any(n == "notice" and "Claude" in d["text"] for n, d in p["ui"].events)
+
+
+def test_silence_pastes_nothing_and_goes_idle():
+    app, p, pasted = make(transcriber=FakeTranscriber(""))
+    press(app, "dictate")
+    assert pasted == []
+    assert p["ui"].names()[-1] == "idle"
+
+
+def test_second_trigger_while_busy_is_ignored():
+    app, p, pasted = make()
+    app.on_down("dictate")
+    app.on_down("ask")
+    assert p["recorder"].started == 1
+    assert any(n == "notice" for n, _ in p["ui"].events)
+    app.on_up("dictate")
+    assert pasted == ["hello there"]
+
+
+def test_screen_mode_captures_shows_border_and_hides_it_after():
+    app, p, pasted = make()
+    press(app, "dictate_screen")
+    assert p["screen"].captured == 1
+    assert p["border"].shown and not p["border"].visible
+    assert p["brain"].calls[0][3] == b"jpeg"
+
+
+def test_denied_window_is_never_captured():
+    app, p, pasted = make(screen=FakeScreen("Bitwarden", "bitwarden.exe"))
+    press(app, "dictate_screen")
+    assert p["screen"].captured == 0
+    assert not p["border"].shown
+    assert p["brain"].calls[0][3] is None  # still answered, text only
+    assert any(n == "notice" and "not shared" in d["text"] for n, d in p["ui"].events)
+
+
+def test_border_hidden_even_when_claude_fails():
+    app, p, pasted = make(brain=FakeBrain(error=True))
+    press(app, "dictate_screen")
+    assert p["border"].shown and not p["border"].visible
+
+
+def test_failed_ocr_still_sends_but_is_flagged():
+    app, p, pasted = make(redact=lambda img: (img, -1))
+    press(app, "dictate_screen")
+    assert p["brain"].calls[0][3] == b"jpeg"
+
+
+def test_ask_speaks_and_shows_answer_without_pasting():
+    app, p, pasted = make(transcriber=FakeTranscriber("what is this page"), brain=FakeBrain("It's your inbox."))
+    press(app, "ask")
+    assert pasted == []
+    assert p["voice"].said == ["It's your inbox."]
+    assert any(n == "answer" and d["text"] == "It's your inbox." for n, d in p["ui"].events)
+
+
+def test_ask_follow_up_carries_previous_turn():
+    app, p, _ = make(transcriber=FakeTranscriber("what is this"), brain=FakeBrain("A chart."))
+    press(app, "ask")
+    press(app, "ask")
+    assert p["brain"].calls[1][4]["context"] == [("what is this", "A chart.")]
+
+
+def test_read_key_speaks_selection_and_second_tap_stops():
+    app, p, _ = make()
+    app.on_down("read")
+    assert p["voice"].said == ["selected words"]
+    p["voice"].speaking = True
+    app.on_down("read")
+    assert p["voice"].speaking is False
+
+
+def test_paused_app_ignores_keys():
+    app, p, pasted = make()
+    app.paused = True
+    press(app, "dictate")
+    assert p["recorder"].started == 0 and pasted == []
+
+
+@pytest.mark.parametrize("status", ["clipboard"])
+def test_elevated_target_tells_user_to_paste(status):
+    app, p, _ = make(paste=lambda t: status)
+    press(app, "dictate")
+    assert any(n == "notice" and "Ctrl+V" in d["text"] for n, d in p["ui"].events)
