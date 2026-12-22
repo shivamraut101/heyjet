@@ -227,3 +227,12 @@ def test_elevated_target_tells_user_to_paste(status):
     app, p, _ = make(paste=lambda t: status)
     press(app, "dictate")
     assert any(n == "notice" and "Ctrl+V" in d["text"] for n, d in p["ui"].events)
+
+
+def test_digitally_silent_mic_tells_user_to_pick_another():
+    # virtual mics (e.g. Camo when its app is closed) deliver exact zeros
+    app, p, pasted = make(recorder=FakeRecorder(np.zeros(16000, dtype=np.float32)),
+                          transcriber=FakeTranscriber(""))
+    press(app, "dictate")
+    assert pasted == []
+    assert any(n == "error" and "microphone" in d["text"].lower() for n, d in p["ui"].events)

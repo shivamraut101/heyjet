@@ -123,6 +123,10 @@ class App:
             if self._shot_thread:
                 self._shot_thread.join(5)
                 self._shot_thread = None
+            if audio.size >= 8000 and not audio.any():
+                # exact digital zeros: a virtual or muted device, not a quiet room
+                self.ui.state("error", text="Your microphone sends no sound. Pick another one in Settings.")
+                return
             self.ui.state("thinking", mode=mode)
             raw, lang = self.transcriber.transcribe(audio, s.get("language", "auto"), s.get("vocabulary", []))
             if not raw:
