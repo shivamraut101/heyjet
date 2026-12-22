@@ -1,0 +1,23 @@
+[project]
+name = "heyjet"
+version = "0.1.0"
+description = "Voice-first desktop assistant for Windows, powered by claude -p"
+readme = "README.md"
+license = { text = "MIT" }
+requires-python = ">=3.13"
+dynamic = ["dependencies"]
+
+[tool.setuptools.dynamic]
+dependencies = { file = ["requirements.txt"] }
+
+[tool.setuptools.packages.find]
+include = ["heyjet*"]
+
+[tool.setuptools.package-data]
+heyjet = ["ui/*"]
+
+[project.scripts]
+heyjet = "heyjet.__main__:main"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

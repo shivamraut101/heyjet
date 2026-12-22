@@ -1,0 +1,15 @@
+faster-whisper>=1.1
+kokoro-onnx>=0.4
+sounddevice>=0.5
+numpy>=2.0
+pywebview>=5.0
+pystray>=0.19
+Pillow>=10.0
+pyperclip>=1.9
+winrt-runtime>=3.0
+winrt-Windows.Media.Ocr>=3.0
+winrt-Windows.Graphics.Imaging>=3.0
+winrt-Windows.Storage.Streams>=3.0
+winrt-Windows.Globalization>=3.0
+winrt-Windows.Foundation>=3.0
+winrt-Windows.Foundation.Collections>=3.0

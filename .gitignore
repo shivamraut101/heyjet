@@ -6,3 +6,4 @@ models/
 *.bin
 dist/
 build/
+.superpowers/
