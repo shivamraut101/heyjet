@@ -8,7 +8,8 @@ from pathlib import Path
 DATA_DIR = Path(os.environ.get("HEYJET_HOME") or Path(os.environ.get("APPDATA", Path.home())) / "heyjet")
 
 DEFAULTS = {
-    "keys": {"dictate": "f9", "dictate_screen": "f10", "ask": "f8", "read": "f7"},
+    # Ctrl + Win works on every keyboard with no Fn key; the F-key preset is one click away
+    "keys": {"dictate": "ctrl+win", "dictate_screen": "ctrl+win+shift", "ask": "alt+win", "read": "alt+win+shift"},
     "microphone": "",            # "" = Windows default input
     "whisper_model": "base",      # base ~1 s, small ~3 s per 5 s clip on a 12-thread CPU
     "language": "auto",          # auto | en | hi

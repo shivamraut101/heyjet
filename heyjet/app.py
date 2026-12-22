@@ -101,6 +101,39 @@ class App:
             else:
                 self._take_shot(target, self._req)
 
+    def on_switch(self, mode: str) -> None:
+        """A modifier was added mid-hold (ctrl+win, then shift): same recording, new mode."""
+        if not self._mode or mode not in HOLD_MODES or mode == self._mode:
+            return
+        old, self._mode = self._mode, mode
+        target = self.screen.foreground()
+        looking = mode in SCREEN_MODES
+        self.ui.state("listening", mode=mode, screen=looking, app=target.title)
+        if looking and old not in SCREEN_MODES:
+            if self.background:
+                self._shot_thread = threading.Thread(target=self._take_shot, args=(target, self._req), daemon=True)
+                self._shot_thread.start()
+            else:
+                self._take_shot(target, self._req)
+
+    def on_cancel(self, mode: str) -> None:
+        """The hold turned out to be a Windows shortcut (ctrl+win+right) or Esc: drop it quietly."""
+        if mode != self._mode:
+            return
+        self._mode = None
+        self._req += 1  # anything still capturing for this hold is ignored
+        try:
+            self.recorder.stop()
+        except Exception:
+            pass
+        if self._live:
+            self._live.finish(np.zeros(0, dtype=np.float32))
+            self._live = None
+        self._shot = None
+        self.border.hide()
+        self._busy.release()
+        self.ui.state("idle")
+
     def on_up(self, mode: str) -> None:
         if mode != self._mode:
             return
@@ -324,7 +357,8 @@ class App:
                                   "claude": True, "screen": image is not None})
 
     def _ask_key(self) -> str:
-        return self.settings.get("keys", {}).get("ask", "").upper()
+        from .keyrules import friendly
+        return friendly(self.settings.get("keys", {}).get("ask", ""))
 
     def _do_action(self, p: dict) -> None:
         if not self._busy.acquire(blocking=False):

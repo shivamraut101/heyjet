@@ -159,6 +159,15 @@ class Api:
         except Exception:
             return []
 
+    def check_key(self, binding, mode):
+        from .keyrules import check
+        level, why = check(binding, mode, store.load_settings().get("keys", {}))
+        return {"level": level, "why": why}
+
+    def get_presets(self):
+        from .keyrules import PRESETS
+        return PRESETS
+
     def capture_key(self, mode):
         if self._ui.on_capture_key:
             self._ui.on_capture_key(mode)

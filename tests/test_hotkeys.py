@@ -121,3 +121,59 @@ def test_disabled_state_passes_every_key_through():
     assert ks.event(F9, False) == (False, [])
     ks.enabled = True
     assert ks.event(F9, True) == (True, [("down", "dictate")])
+
+
+# --- modifier-only holds, e.g. Ctrl + Win ---------------------------------------------
+LWIN, LALT, RIGHT, LETTER_D = 0x5B, 0xA4, 0x27, 0x44
+CHORDS = {"dictate": "ctrl+win", "dictate_screen": "ctrl+win+shift", "ask": "alt+win", "read": "alt+win+shift"}
+
+
+def test_parse_and_name_a_modifier_only_hold():
+    assert parse("Win+Ctrl") == (frozenset({"ctrl", "win"}), None)
+    assert key_name(frozenset({"win", "ctrl"}), None) == "ctrl+win"
+
+
+def test_ctrl_win_hold_starts_and_ends_without_swallowing_the_modifiers():
+    ks = KeyState(CHORDS)
+    assert ks.event(LCTRL, True) == (False, [])
+    swallow, acts = ks.event(LWIN, True)
+    assert swallow is False and acts == [("down", "dictate"), ("mask", None)]
+    assert ks.event(LWIN, True) == (False, [])                 # auto-repeat: nothing new
+    assert ks.event(LWIN, False) == (False, [("up", "dictate")])
+    assert ks.event(LCTRL, False) == (False, [])
+
+
+def test_adding_shift_switches_to_screen_mode_without_restarting():
+    ks = KeyState(CHORDS)
+    ks.event(LCTRL, True); ks.event(LWIN, True)
+    assert ks.event(LSHIFT, True) == (False, [("switch", "dictate_screen")])
+    assert ks.event(LSHIFT, False) == (False, [("up", "dictate_screen")])
+
+
+def test_a_real_windows_shortcut_cancels_and_passes_through():
+    ks = KeyState(CHORDS)
+    ks.event(LCTRL, True); ks.event(LWIN, True)
+    assert ks.event(RIGHT, True) == (False, [("cancel", "dictate")])  # Win+Ctrl+Right still switches desktop
+    assert ks.event(LWIN, False) == (False, [])
+
+
+def test_escape_cancels_a_chord_hold():
+    ks = KeyState(CHORDS)
+    ks.event(LALT, True); ks.event(LWIN, True)
+    assert ks.event(ESC, True) == (False, [("cancel", "ask"), ("escape", None)])
+
+
+def test_chord_doesnt_start_while_another_key_is_down():
+    ks = KeyState(CHORDS)
+    ks.event(LETTER_D, True)
+    ks.event(LCTRL, True)
+    assert ks.event(LWIN, True) == (False, [])
+
+
+def test_capturing_a_modifier_only_hold_for_rebinding():
+    ks = KeyState(CHORDS)
+    got = []
+    ks.capture_next(got.append)
+    ks.event(LCTRL, True); ks.event(LWIN, True)
+    ks.event(LWIN, False); ks.event(LCTRL, False)
+    assert got == ["ctrl+win"]

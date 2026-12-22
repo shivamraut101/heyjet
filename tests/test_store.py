@@ -14,7 +14,7 @@ def test_settings_roundtrip_keeps_unknown_and_fills_missing(tmp_path, monkeypatc
     s = store.load_settings()
     assert s["whisper_model"] == "base"
     assert s["custom"] == 1
-    assert s["keys"]["dictate"] == "f9"
+    assert s["keys"]["dictate"] == "ctrl+win"
     s["language"] = "hi"
     store.save_settings(s)
     assert store.load_settings()["language"] == "hi"
@@ -29,7 +29,7 @@ def test_corrupt_settings_fall_back_to_defaults(tmp_path, monkeypatch):
 def test_defaults_are_not_mutated_by_callers(tmp_path, monkeypatch):
     store = fresh_store(tmp_path, monkeypatch)
     store.load_settings()["keys"]["dictate"] = "x"
-    assert store.load_settings()["keys"]["dictate"] == "f9"
+    assert store.load_settings()["keys"]["dictate"] == "ctrl+win"
 
 
 def test_history_newest_first_and_limited(tmp_path, monkeypatch):

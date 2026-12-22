@@ -29,10 +29,16 @@ _NAME_OF = {vk: n for n, vk in NAMES.items()}
 MOD_ORDER = ("ctrl", "shift", "alt", "win")
 
 
-def parse(binding: str) -> tuple[frozenset, int]:
+MASK_VK = 0xE8  # an unassigned key: tapped while a chord is held so Win/Alt release opens no menu
+
+
+def parse(binding: str) -> tuple[frozenset, int | None]:
+    """"ctrl+shift+space" -> ({ctrl, shift}, VK_SPACE); "ctrl+win" (modifiers only) -> ({ctrl, win}, None)."""
     parts = [p.strip().lower() for p in binding.split("+") if p.strip()]
     if not parts:
         raise ValueError("empty key binding")
+    if all(p in MODS for p in parts):
+        return frozenset(parts), None
     *mods, key = parts
     bad = [m for m in mods if m not in MODS]
     if bad or key not in NAMES:
@@ -40,8 +46,9 @@ def parse(binding: str) -> tuple[frozenset, int]:
     return frozenset(mods), NAMES[key]
 
 
-def key_name(mods: frozenset, vk: int) -> str:
-    return "+".join([m for m in MOD_ORDER if m in mods] + [_NAME_OF.get(vk, f"vk{vk}")])
+def key_name(mods: frozenset, vk: int | None) -> str:
+    tail = [] if vk is None else [_NAME_OF.get(vk, f"vk{vk}")]
+    return "+".join([m for m in MOD_ORDER if m in mods] + tail)
 
 
 class KeyState:
@@ -56,6 +63,9 @@ class KeyState:
         self._seen: dict[int, tuple[float, float]] = {}  # vk -> (pressed at, last down/repeat)
         self._capture = None
         self._captured_vk: int | None = None
+        self._chord: str | None = None      # mode held by a modifier-only binding (e.g. ctrl+win)
+        self._others: set[int] = set()      # non-modifier keys currently down
+        self._cap_peak: frozenset = frozenset()  # modifiers seen while capturing a new binding
 
     def set_bindings(self, bindings: dict[str, str]) -> None:
         table = {}
@@ -89,18 +99,54 @@ class KeyState:
                     out.append(("up", mode))
         return out
 
+    def _modifier(self, vk: int, down: bool) -> tuple[bool, list]:
+        """Modifiers are never swallowed (your other shortcuts keep working); they can still
+        start, switch or end a modifier-only hold such as ctrl+win."""
+        (self._held_mods.add if down else self._held_mods.discard)(vk)
+        if self._capture:
+            if down:
+                self._cap_peak = self._cap_peak | {_MOD_OF[vk]}
+            elif self._cap_peak:  # released with no other key: the binding is the modifiers alone
+                cb, self._capture, peak = self._capture, None, self._cap_peak
+                self._cap_peak = frozenset()
+                cb(key_name(peak, None))
+            return False, []
+        if not self.enabled:
+            return False, []
+        if not down:
+            if self._chord:
+                mode, self._chord = self._chord, None
+                return False, [("up", mode)]
+            return False, []
+        mode = self._table.get((self._mods(), None))
+        if self._chord:
+            if mode and mode != self._chord:  # e.g. ctrl+win, then shift: same recording, now with screen
+                self._chord = mode
+                return False, [("switch", mode)]
+            return False, []
+        if mode and not self._others and not self._active:
+            self._chord = mode
+            return False, [("down", mode), ("mask", None)]
+        return False, []
+
     def event(self, vk: int, down: bool, now: float | None = None) -> tuple[bool, list]:
         if now is None:
             now = time.monotonic()
-        if not self.enabled and not self._active:
-            if vk in _MOD_OF:
-                (self._held_mods.add if down else self._held_mods.discard)(vk)
-            return False, []
         if vk in _MOD_OF:
-            (self._held_mods.add if down else self._held_mods.discard)(vk)
+            return self._modifier(vk, down)
+        (self._others.add if down else self._others.discard)(vk)
+        pre = []
+        if down and self._chord:  # ctrl+win+right etc.: you meant a Windows shortcut, so step aside
+            pre, self._chord = [("cancel", self._chord)], None
+        swallow, acts = self._key(vk, down, now)
+        return swallow, pre + acts
+
+    def _key(self, vk: int, down: bool, now: float) -> tuple[bool, list]:
+        if not self.enabled and not self._active:
             return False, []
         if down and self._capture:
             cb, self._capture = self._capture, None
+            self._cap_peak = frozenset()
             self._captured_vk = vk
             cb(key_name(self._mods(), vk))
             return True, []
@@ -149,9 +195,11 @@ u.SystemParametersInfoW.argtypes = (w.UINT, w.UINT, ctypes.c_void_p, w.UINT)
 
 
 class Hotkeys:
-    def __init__(self, bindings: dict[str, str], on_down, on_up, on_escape=lambda: None):
+    def __init__(self, bindings: dict[str, str], on_down, on_up, on_escape=lambda: None,
+                 on_switch=lambda mode: None, on_cancel=lambda mode: None):
         self.state = KeyState(bindings)
         self.on_down, self.on_up, self.on_escape = on_down, on_up, on_escape
+        self.on_switch, self.on_cancel = on_switch, on_cancel
         self._events: queue.Queue = queue.Queue()
         self._tid = 0
         self._ready = threading.Event()
@@ -187,6 +235,12 @@ class Hotkeys:
                     self.on_up(mode)
                 elif kind == "escape":
                     self.on_escape()
+                elif kind == "switch":
+                    self.on_switch(mode)
+                elif kind == "cancel":
+                    self.on_cancel(mode)
+                elif kind == "mask":  # a tagged, meaningless key so releasing Win/Alt opens no menu
+                    win32.send_keys((MASK_VK, False), (MASK_VK, True))
                 elif kind == "call":
                     mode()
             except Exception:

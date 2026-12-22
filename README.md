@@ -42,14 +42,22 @@ The first start downloads the speech models: Whisper `base` (about 150 MB) and t
 
 ## The four keys
 
-| Key | Hold or tap | What happens |
-|---|---|---|
-| **F9** | hold | **Dictate.** Speak, release, and clean text is pasted at your cursor. Filler words and "no wait, I meant…" corrections are handled. |
-| **F10** | hold | **Dictate with screen.** Claude sees the window you're in, so names are spelled right and "reply saying Friday works" becomes the actual reply. **Select text first** and say "make this shorter" or "translate to Hindi": the selection is replaced. |
-| **F8** | hold | **Ask.** Ask about your screen or the text you selected; the answer is spoken and shown above the pill. It's a conversation: up to 8 turns, until 10 quiet minutes pass or you say "new chat". It can also **do things** (below). |
-| **F7** | tap | **Read aloud.** Reads the selected text. Tap again or press Esc to stop. |
+| Action | Default (works on every keyboard) | Function-keys preset | What happens |
+|---|---|---|---|
+| **Dictate** | hold **Ctrl + Win** | hold **F9** | Speak, release, and clean text is pasted at your cursor. Filler words and "no wait, I meant…" corrections are handled. |
+| **Dictate with screen** | hold **Ctrl + Win + Shift** | hold **F10** | Claude sees the window you're in, so names are spelled right and "reply saying Friday works" becomes the actual reply. **Select text first** and say "make this shorter" or "translate to Hindi": the selection is replaced. |
+| **Ask** | hold **Alt + Win** | hold **F8** | Ask about your screen or the text you selected; the answer is spoken and shown above the pill. It's a conversation: up to 8 turns, until 10 quiet minutes pass or you say "new chat". It can also **do things** (below). |
+| **Read aloud** | tap **Alt + Win + Shift** | tap **F7** | Reads the selected text. Tap again or press Esc to stop. |
 
-Click any key in the app to change it. Bound keys are swallowed, so F10 never opens an app's menu bar.
+Adding **Shift** while you hold Ctrl + Win switches to "with screen" without restarting. If you were really pressing a Windows shortcut (Ctrl + Win + → to switch desktops), heyjet steps aside, and letting go of Win never opens the Start menu. Esc cancels a hold.
+
+**Choosing your own keys.** Settings has three presets (Ctrl + Win, Function keys, Caps Lock), and you can click any key and press whatever you like. heyjet checks every choice:
+
+- **Refused, with the reason:** keys you type with (letters, numbers, Space, Enter, Tab, Backspace), Esc, a single Ctrl, Alt, Shift or Win on its own, everyday shortcuts (Ctrl + C, V, X, Z, A, S…, Alt + Tab, Alt + F4), and Windows' own shortcuts (Win + a letter; Win + H is Windows' voice typing; Ctrl + Alt + Delete).
+- **Allowed, with a warning:** F1, F5, F11 and F12 (those keys stop doing their usual job in other apps), Caps Lock (it stops switching capitals), and holds of four keys (tiring for long dictation).
+- **Two actions on one key** swap automatically.
+
+Laptops: the Function-keys preset may need **Fn** held, because F9/F10 often change the screen brightness instead. Ctrl + Win never does.
 
 ## It can do things, after you say yes
 

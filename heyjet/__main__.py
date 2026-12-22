@@ -201,7 +201,8 @@ def main() -> None:
     app = App(ui=ui, settings=settings, recorder=recorder,
               transcriber=Transcriber(settings["whisper_model"]), brain=brain, voice=voice,
               border=border, screen=screen, paste=output.paste, read_selection=output.read_selection)
-    hotkeys = Hotkeys(settings["keys"], app.on_down, app.on_up, on_escape=app.on_escape)
+    hotkeys = Hotkeys(settings["keys"], app.on_down, app.on_up, on_escape=app.on_escape,
+                      on_switch=app.on_switch, on_cancel=app.on_cancel)
     tray = None
 
     def load_models():
@@ -212,7 +213,8 @@ def main() -> None:
                 ui.set_status("starting", "Downloading the voice model (340 MB, once)…")
             voice.load()
             ui.set_status("ready", "")
-            key = app.settings["keys"]["dictate"].upper()
+            from .keyrules import friendly
+            key = friendly(app.settings["keys"]["dictate"])
             ui.state("notice", text=f"heyjet is ready. Hold {key} and talk.")
         except Exception as e:
             ui.set_status("error", f"Couldn't load models: {e}")

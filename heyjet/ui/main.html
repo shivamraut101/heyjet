@@ -186,6 +186,8 @@
   .chip button:hover { background: var(--sky); color: var(--ink); }
   .add { display: flex; gap: 8px; margin-top: 10px; }
   .add input { flex: 1; }
+  .keynote { margin: 10px 0 0; padding: 10px 14px; border-radius: 10px; font-size: 13.5px; background: var(--jet-wash); color: var(--ink); }
+  .keynote.block { background: #fff1f0; color: #b42318; }
   .saved { color: var(--jet); font-size: 13px; opacity: 0; transition: opacity 200ms; }
   .saved.on { opacity: 1; }
   .head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
@@ -272,8 +274,13 @@
     <p class="lede">Changes apply right away.</p>
 
     <h2>Keys</h2>
-    <p class="sub">Hold to talk; release to finish. The key never reaches the app you're typing in.</p>
+    <p class="sub">Hold to talk; release to finish. Click a key to change it: heyjet tells you if a key can't work, or what you'd give up.</p>
+    <div class="rows">
+      <div class="row"><div><b>Presets</b><span>Ctrl + Win works on every keyboard. Function keys suit desktop keyboards; on many laptops they need Fn.</span></div>
+        <div class="ctl"><div class="seg" id="presets"><button data-p="ctrl_win">Ctrl + Win</button><button data-p="function">F9 F10 F8 F7</button><button data-p="capslock">Caps Lock</button></div></div></div>
+    </div>
     <div class="rows" id="key-rows"></div>
+    <p class="keynote" id="keynote" role="status" hidden></p>
 
     <h2>Microphone</h2>
     <p class="sub">Speak to check the level.</p>
@@ -369,7 +376,8 @@ function appName(app) {
   if (parts.length >= 2 && BROWSERS.includes(parts[parts.length - 1].toLowerCase())) return parts[parts.length - 2];
   return parts[parts.length - 1] || "";
 }
-const pretty = (k) => k.split("+").map((p) => p.length <= 3 ? p.toUpperCase() : p[0].toUpperCase() + p.slice(1)).join(" + ");
+const MODNAMES = { ctrl: "Ctrl", alt: "Alt", shift: "Shift", win: "Win" };
+const pretty = (k) => k.split("+").map((p) => MODNAMES[p] || (p.length <= 3 ? p.toUpperCase() : p[0].toUpperCase() + p.slice(1))).join(" + ");
 
 function show(name) {
   page = name;
@@ -551,6 +559,17 @@ function renderWords() {
     return chip([heard + " → ", b], () => { delete S.replacements[heard]; renderWords(); save(); }, "fix");
   }));
 }
+let PRESETS = {};
+function paintPresets() {
+  $$("#presets button").forEach((b) => b.setAttribute("aria-pressed", String(JSON.stringify(PRESETS[b.dataset.p]) === JSON.stringify(S.keys))));
+}
+function bindPresets() {
+  $$("#presets button").forEach((b) => (b.onclick = () => {
+    S.keys = { ...PRESETS[b.dataset.p] }; $("#keynote").hidden = true;
+    renderKeys(); paintPresets(); save();
+  }));
+  paintPresets();
+}
 function renderDeny() {
   const box = $("#deny"); box.innerHTML = "";
   S.deny_list.forEach((w, i) => {
@@ -632,11 +651,18 @@ window.heyjetEvent = (name, data) => {
   if (name === "settingsChanged") api.get_settings().then((s) => { S = s; renderWords(); });
   if (name === "paused") { $("#pause").setAttribute("aria-checked", String(data)); $(".mark .key").classList.toggle("paused", !!data); }
   if (name === "keyCaptured") {
+    capturing = null;
     if (data.key === "esc") { renderKeys(); return; } // Esc cancels
-    const taken = Object.entries(S.keys).find(([m, k]) => k === data.key && m !== data.mode);
-    if (taken) S.keys[taken[0]] = S.keys[data.mode]; // swap rather than leave two modes on one key
-    S.keys[data.mode] = data.key; capturing = null;
-    renderKeys(); save();
+    api.check_key(data.key, data.mode).then((v) => {
+      const note = $("#keynote");
+      note.hidden = v.level === "ok"; note.className = "keynote" + (v.level === "block" ? " block" : "");
+      note.textContent = v.level === "block" ? `Can't use ${pretty(data.key)}. ${v.why}` : v.why;
+      if (v.level === "block") { renderKeys(); return; }
+      const taken = Object.entries(S.keys).find(([m, k]) => k === data.key && m !== data.mode);
+      if (taken) S.keys[taken[0]] = S.keys[data.mode]; // swap rather than leave two modes on one key
+      S.keys[data.mode] = data.key;
+      renderKeys(); paintPresets(); save();
+    });
   }
 };
 function setStatus(st) {
@@ -651,6 +677,7 @@ window.addEventListener("pywebviewready", async () => {
   api = window.pywebview.api;
   S = await api.get_settings();
   renderKeys(); bindSettings(); loadMics();
+  PRESETS = await api.get_presets(); bindPresets();
   renderMeeting(await api.get_meeting());
   setStatus(await api.get_status());
   $$("nav a").forEach((a) => (a.onclick = () => show(a.dataset.page)));

@@ -524,3 +524,25 @@ def test_dictation_transcribes_live_when_running_for_real():
     app.on_up("dictate")
     assert done.wait(5)
     assert pasted == ["hello there"] and app._timing.get("live") is True
+
+
+# --- chord holds: switching mode mid-hold, and cancelling -------------------------------
+def test_adding_shift_mid_hold_turns_dictation_into_screen_dictation():
+    app, p, pasted = make()
+    app.on_down("dictate")
+    app.on_switch("dictate_screen")
+    app.on_up("dictate_screen")
+    assert p["recorder"].started == 1                 # one continuous recording
+    assert p["screen"].captured == 1 and p["brain"].calls[0][3] == b"jpeg"
+    assert pasted == ["Cleaned."]
+
+
+def test_cancelled_hold_does_nothing_and_frees_heyjet():
+    app, p, pasted = make()
+    app.on_down("dictate")
+    app.on_cancel("dictate")
+    app.on_up("dictate")                              # the key-up that follows is ignored
+    assert pasted == [] and p["brain"].calls == []
+    assert p["ui"].names()[-1] == "idle"
+    press(app, "dictate")
+    assert pasted == ["hello there"]
