@@ -25,6 +25,8 @@ u.GetDpiForWindow.argtypes = (w.HWND,)
 u.LoadImageW.argtypes = (w.HINSTANCE, w.LPCWSTR, w.UINT, ctypes.c_int, ctypes.c_int, w.UINT)
 u.LoadImageW.restype = w.HANDLE
 u.SendMessageW.argtypes = (w.HWND, w.UINT, w.WPARAM, w.LPARAM)
+u.SetForegroundWindow.argtypes = (w.HWND,)
+u.GetShellWindow.restype = w.HWND
 
 
 class MONITORINFO(ctypes.Structure):
@@ -145,11 +147,22 @@ class Ui:
         self.main = webview.create_window(
             "heyjet", url=str(UI_DIR / "main.html"), js_api=self.api, width=1000, height=680,
             min_size=(760, 520), hidden=True, background_color="#EEF1F4")
-        self.pill.events.loaded += lambda: self._pill_ready.set()
+        self._prev_foreground = win32.foreground_hwnd()
+        self.pill.events.shown += self._give_focus_back
+        self.pill.events.loaded += lambda: (self._give_focus_back(), self._pill_ready.set())
         self.main.events.closing += self._on_main_closing
         self.quitting = False
 
     # --- pill ---------------------------------------------------------------------
+    def _give_focus_back(self) -> None:
+        """pywebview activates every window it creates; the pill must never hold focus."""
+        hwnd = self._hwnd()
+        if hwnd and win32.foreground_hwnd() == hwnd:
+            prev = self._prev_foreground
+            if not prev or prev == hwnd or not u.IsWindowVisible(prev):
+                prev = u.GetShellWindow()  # the desktop: harmless, and not us
+            u.SetForegroundWindow(prev)
+
     def _hwnd(self) -> int:
         if not self._pill_hwnd:
             self._pill_hwnd = u.FindWindowW(None, PILL_TITLE) or 0
