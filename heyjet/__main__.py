@@ -119,18 +119,16 @@ def main() -> None:
         if s.get("start_with_windows") != old.get("start_with_windows"):
             set_start_with_windows(bool(s.get("start_with_windows")))
 
-    mic_test = {"rec": None, "t": 0.0}
+    from .ui import LevelPump
+    mic_test = {"rec": None}
+    mic_levels = LevelPump(lambda v: ui.push_main("micLevel", v), fps=20)
 
     def on_mic_test(on):
         if mic_test["rec"]:
             mic_test["rec"].stop()
             mic_test["rec"] = None
         if on:
-            def level(v):
-                if time.monotonic() - mic_test["t"] > 0.05:
-                    mic_test["t"] = time.monotonic()
-                    ui.push_main("micLevel", v)
-            r = Recorder(on_level=level, device=app.settings.get("microphone", ""))
+            r = Recorder(on_level=mic_levels.set, device=app.settings.get("microphone", ""))
             try:
                 r.start()
                 mic_test["rec"] = r

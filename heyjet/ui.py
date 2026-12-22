@@ -60,6 +60,39 @@ def work_area_of_foreground() -> tuple[int, int, int, int]:
     return r.left, r.top, r.right, r.bottom
 
 
+class LevelPump:
+    """Mic levels arrive inside the audio callback, which must never wait on the GUI thread
+    (a stalled callback drops audio, i.e. words). set() only stores the latest value; a
+    separate thread forwards it at most `fps` times a second."""
+
+    def __init__(self, send, fps: int = 30):
+        self._send, self._period = send, 1 / fps
+        self._value: float | None = None
+        self._wake = threading.Event()
+        self._running = True
+        threading.Thread(target=self._run, daemon=True, name="heyjet-levels").start()
+
+    def set(self, value: float) -> None:
+        self._value = value
+        self._wake.set()
+
+    def _run(self) -> None:
+        while self._running:
+            self._wake.wait()
+            self._wake.clear()
+            v, self._value = self._value, None
+            if v is not None:
+                try:
+                    self._send(v)
+                except Exception:
+                    pass
+            time.sleep(self._period)
+
+    def stop(self) -> None:
+        self._running = False
+        self._wake.set()
+
+
 class Api:
     """Methods callable from the pages as window.pywebview.api.<name>()."""
 
@@ -137,7 +170,7 @@ class Ui:
         self._pill_hwnd = 0
         self._pill_visible = False
         self._pill_css = (240, 44)
-        self._last_level = 0.0
+        self._levels = LevelPump(self._send_level)
         self._pill_ready = threading.Event()
         self.pill = webview.create_window(
             PILL_TITLE, url=str(UI_DIR / "pill.html"), js_api=self.api,
@@ -202,13 +235,15 @@ class Ui:
         if self._pill_visible:
             self._place_pill(False)
 
+    def _send_level(self, value: float) -> None:
+        if self._pill_visible and self._pill_ready.is_set():
+            self.pill.evaluate_js(f"heyjet.state('level', {{value: {float(value):.3f}}})")
+
     # --- UiSink -----------------------------------------------------------------------
     def state(self, name: str, **data) -> None:
         if name == "level":
-            now = time.monotonic()
-            if now - self._last_level < 1 / 30:  # ~30 fps is plenty for the waveform
-                return
-            self._last_level = now
+            self._levels.set(data.get("value", 0.0))  # never blocks the audio callback
+            return
         if name == "listening" and data.get("app"):
             data["app"] = friendly_app(data["app"])
         if not self._pill_ready.wait(5):
