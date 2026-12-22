@@ -16,12 +16,15 @@ STARTUP_FILE = STARTUP_DIR / "heyjet.vbs"
 
 def set_start_with_windows(on: bool) -> None:
     if on:
-        pythonw = Path(sys.executable).with_name("pythonw.exe")
-        root = Path(__file__).resolve().parent.parent
+        if getattr(sys, "frozen", False):  # heyjet.exe
+            root, command = Path(sys.executable).parent, f'"""{sys.executable}"""'
+        else:
+            root = Path(__file__).resolve().parent.parent
+            command = f'"""{Path(sys.executable).with_name("pythonw.exe")}"" -m heyjet"'
         STARTUP_FILE.write_text(
             'Set sh = CreateObject("WScript.Shell")\r\n'
             f'sh.CurrentDirectory = "{root}"\r\n'
-            f'sh.Run """{pythonw}"" -m heyjet", 0\r\n', encoding="utf-8")
+            f'sh.Run {command}, 0\r\n', encoding="utf-8")
     else:
         STARTUP_FILE.unlink(missing_ok=True)
 
@@ -33,6 +36,33 @@ def set_app_id() -> None:
     """Our own taskbar identity: without it Windows groups the window under pythonw.exe and
     shows Python's icon instead of ours."""
     ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID(APP_ID)
+
+
+def selftest() -> int:
+    """Load every heavy part once and report; used to check a packaged build (heyjet.exe --selftest)."""
+    checks = {}
+
+    def check(name, fn):
+        try:
+            fn()
+            checks[name] = "ok"
+        except Exception as e:  # report every failure, not just the first
+            checks[name] = f"FAILED: {type(e).__name__}: {e}"
+
+    from PIL import Image
+    check("ui files", lambda: (Path(__file__).parent / "ui" / "main.html").read_text(encoding="utf-8"))
+    check("whisper", lambda: __import__("heyjet.stt", fromlist=["x"]).Transcriber("base").load())
+    check("kokoro", lambda: __import__("heyjet.voice", fromlist=["x"]).Voice()._engine().create(
+        "ok", voice="af_heart", speed=1.0, lang="en-us"))
+    check("ocr", lambda: __import__("heyjet.privacy", fromlist=["x"]).ocr_lines(Image.new("RGB", (64, 32), "white")))
+    check("microphones", lambda: __import__("heyjet.audio", fromlist=["x"]).list_microphones())
+    check("meeting audio", lambda: __import__("soundcard").default_speaker())
+    check("claude", lambda: __import__("heyjet.brain", fromlist=["x"]).Brain()._cmd())
+    check("webview", lambda: __import__("webview"))
+    check("tray", lambda: __import__("pystray"))
+    for k, v in checks.items():
+        print(f"{k:14} {v}", file=sys.stderr, flush=True)
+    return 0 if all(v == "ok" for v in checks.values()) else 1
 
 
 def single_instance() -> bool:
@@ -71,11 +101,14 @@ def main() -> None:
     parser = argparse.ArgumentParser(prog="heyjet")
     parser.add_argument("--demo-pill", action="store_true", help="cycle through every pill state")
     parser.add_argument("--open", action="store_true", help="open the main window on start")
+    parser.add_argument("--selftest", action="store_true", help="load every part once, report, exit")
     args = parser.parse_args()
     if sys.stderr is None:  # pythonw: keep crashes somewhere we can read them
         store.DATA_DIR.mkdir(parents=True, exist_ok=True)
         sys.stderr = open(store.DATA_DIR / "heyjet.log", "a", encoding="utf-8", buffering=1)
 
+    if args.selftest:
+        sys.exit(selftest())
     set_app_id()
     if not args.demo_pill and not single_instance():
         ctypes.windll.user32.MessageBoxW(None, "heyjet is already running — look for it in the tray.",
