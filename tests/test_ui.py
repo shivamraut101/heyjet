@@ -26,3 +26,12 @@ def test_friendly_app_names():
     assert friendly_app("Inbox - Gmail - Google Chrome") == "Gmail"
     assert friendly_app("main.py - heyjet - Visual Studio Code") == "Visual Studio Code"
     assert friendly_app("") == ""
+
+
+def test_pill_survives_a_close_request_until_quit():
+    # Alt+F4 or a stray WM_CLOSE used to destroy the pill for the rest of the session
+    from heyjet.ui import Ui
+    ui = Ui()
+    assert ui.pill.events.closing.set() is True   # True = a handler cancelled the close
+    ui.quitting = True
+    assert ui.pill.events.closing.set() is False

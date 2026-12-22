@@ -63,6 +63,9 @@ def main() -> None:
     parser.add_argument("--demo-pill", action="store_true", help="cycle through every pill state")
     parser.add_argument("--open", action="store_true", help="open the main window on start")
     args = parser.parse_args()
+    if sys.stderr is None:  # pythonw: keep crashes somewhere we can read them
+        store.DATA_DIR.mkdir(parents=True, exist_ok=True)
+        sys.stderr = open(store.DATA_DIR / "heyjet.log", "a", encoding="utf-8", buffering=1)
 
     if not args.demo_pill and not single_instance():
         ctypes.windll.user32.MessageBoxW(None, "heyjet is already running — look for it in the tray.",

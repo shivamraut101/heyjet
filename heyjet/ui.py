@@ -183,6 +183,7 @@ class Ui:
         self.pill.events.shown += self._give_focus_back
         self.pill.events.loaded += lambda: (self._give_focus_back(), self._pill_ready.set())
         self.main.events.closing += self._on_main_closing
+        self.pill.events.closing += lambda: self.quitting  # Alt+F4 would destroy it for good
         self.quitting = False
 
     # --- pill ---------------------------------------------------------------------
