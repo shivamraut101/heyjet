@@ -9,6 +9,7 @@ DATA_DIR = Path(os.environ.get("HEYJET_HOME") or Path(os.environ.get("APPDATA", 
 
 DEFAULTS = {
     "keys": {"dictate": "f9", "dictate_screen": "f10", "ask": "f8", "read": "f7"},
+    "microphone": "",            # "" = Windows default input
     "whisper_model": "small",
     "language": "auto",          # auto | en | hi
     "hindi_script": "roman",     # roman | devanagari
