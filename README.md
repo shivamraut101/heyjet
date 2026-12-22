@@ -322,7 +322,7 @@ When you edit a dictation in History, `vocab.learn_from_edit` diffs the old and 
 - **The main window** (Home, Settings, Privacy) hides to the tray on close and gives focus back to where you were.
 - **The bridge**: the pages call Python as `window.pywebview.api.*`; Python pushes events back with `heyjetEvent(name, data)`.
 - **The tray**: open, start/stop meeting notes, pause keys, quit. The key's light turns red while recording, and the key goes grey while paused.
-- **The look** (`brand.py`): the mark is **the Held Key**. You summon heyjet by holding a key, so the logo is that key, pressed, with its light on. The light carries state wherever the mark appears: blue when ready, red while a meeting is recorded, grey when paused. Volt blue `#3D5AFE`, white and ink `#0E0F13`; Archivo (bundled) for the wordmark, headings and keycaps, Segoe UI for reading; red `#FF3B30` means seeing your screen or recording.
+- **The look** (`brand.py`, full rules in the [brand guide](docs/brand/README.md)): the mark is **the Held Key**. You summon heyjet by holding a key, so the logo is that key, pressed, with its light on. The light carries state wherever the mark appears: it circles clockwise while you speak (following your voice), anticlockwise while heyjet speaks, red while it looks at your screen or records, grey when paused. Volt blue `#3D5AFE`, white and ink `#0E0F13`; Archivo (bundled) for the wordmark, headings and keycaps, Segoe UI for reading; red `#FF3B30` means seeing your screen or recording.
 
 ## 14. What's stored, and where
 
