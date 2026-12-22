@@ -4,7 +4,7 @@ Plan: [`2026-12-23-test-plan.md`](2026-12-23-test-plan.md). Everything ran on th
 no GPU, Windows 11). Every finding got a failing test first, then a fix, then the whole suite.
 
 **Result: 12 problems found and fixed** (4 bugs, 2 dictation-quality bugs, 6 security issues). The suite grew from 188 to
-260 tests, and all of them pass, including the ones that drive real windows, keys and the clipboard.
+261 tests, and all of them pass, including the ones that drive real windows, keys and the clipboard.
 
 ## What was found and fixed
 
