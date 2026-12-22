@@ -147,7 +147,10 @@ class Brain:
             return spare[0]
         if spare:
             spare[0].kill()
-        return self._spawn()
+        try:
+            return self._spawn()
+        except OSError as e:  # the app pastes raw text on BrainError; anything else loses it
+            raise BrainError(f"couldn't start claude: {e}") from e
 
     def ask(self, mode: str, text: str, app: str, image: bytes | None = None, *,
             script: str = "roman", context=(), timeout: float = 30) -> str:

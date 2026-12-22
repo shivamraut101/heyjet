@@ -59,3 +59,16 @@ def test_hindi_script_instruction():
     roman = build_message("dictate", "x", "a", script="roman")["message"]["content"][-1]["text"]
     deva = build_message("dictate", "x", "a", script="devanagari")["message"]["content"][-1]["text"]
     assert "Roman" in roman and "Devanagari" in deva
+
+
+def test_failing_to_start_claude_raises_brain_error(monkeypatch):
+    # the app falls back to pasting raw text only on BrainError; anything else loses the dictation
+    import pytest
+
+    from heyjet.brain import Brain, BrainError
+
+    def boom(self):
+        raise OSError("claude.exe vanished")
+    monkeypatch.setattr(Brain, "_spawn", boom)
+    with pytest.raises(BrainError):
+        Brain().ask("dictate", "hi", "Notepad")
