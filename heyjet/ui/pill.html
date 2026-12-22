@@ -48,15 +48,15 @@
   .key::before { left: 4.78px; top: 5.31px; width: 24.44px; height: 23.38px; border-radius: 6.91px; }
   .key .face { left: 4.78px; top: 5.31px; width: 24.44px; height: 19.12px; border-radius: 6.91px; }
   .key .lamp, .key .light { left: 22.05px; top: 8.50px; width: 4.25px; height: 4.25px; }
-  @keyframes key-cw { 0%, 100% { left: 22.05px; top: 8.50px; } 25% { left: 22.05px; top: 17.53px; } 50% { left: 7.70px; top: 17.53px; } 75% { left: 7.70px; top: 8.50px; } }
-  @keyframes key-ccw { 0%, 100% { left: 22.05px; top: 8.50px; } 25% { left: 7.70px; top: 8.50px; } 50% { left: 7.70px; top: 17.53px; } 75% { left: 22.05px; top: 17.53px; } }
+  @keyframes key-cw { 0%, 13.75%, 100% { left: 22.05px; top: 8.50px; } 25%, 38.75% { left: 22.05px; top: 17.53px; } 50%, 63.75% { left: 7.70px; top: 17.53px; } 75%, 88.75% { left: 7.70px; top: 8.50px; } }
+  @keyframes key-ccw { 0%, 13.75%, 100% { left: 22.05px; top: 8.50px; } 25%, 38.75% { left: 7.70px; top: 8.50px; } 50%, 63.75% { left: 7.70px; top: 17.53px; } 75%, 88.75% { left: 22.05px; top: 17.53px; } }
   /* key:end */
   .listening .key, .thinking .key, .speaking .key, .reading .key { display: block; }
-  .listening .lamp { animation: key-cw 1.6s infinite; }
-  .speaking .lamp, .reading .lamp { animation: key-ccw 1.6s infinite; }
+  .listening .lamp { animation: key-cw 2.4s ease-in-out infinite; }
+  .speaking .lamp, .reading .lamp { animation: key-ccw 2.4s ease-in-out infinite; }
   .thinking .lamp { animation: breathe 1s ease-in-out infinite; }
   .seeing .lamp { background: var(--seeing); }
-  .listening .lamp, .speaking .lamp, .reading .lamp { animation-timing-function: cubic-bezier(.3, 1.7, .5, 1); }
+
   @keyframes breathe { 50% { transform: scale(1.35); opacity: .7; } }
 
   .eye { display: none; color: var(--seeing); }
@@ -206,12 +206,9 @@
           card.classList.remove("open");
           const seeing = !!d.screen;
           setClass("listening", seeing ? ["seeing"] : []);
-          if (seeing && d.app) {
-            label.innerHTML = "Seeing" + where(true);
-            label.querySelector(".where").textContent = " " + d.app.split(" - ").slice(-1)[0];
-          } else {
-            label.textContent = d.mode === "ask" ? "Ask anything" : "Listening";
-          }
+          // the key's light says "listening" (it moves) and "seeing" (it's red); words only name what is seen
+          label.textContent = seeing && d.app ? d.app.split(" - ").slice(-1)[0] : "";
+          label.setAttribute("aria-label", seeing ? `Listening, seeing ${label.textContent}` : "Listening");
           show(fresh); break;
         }
         case "level":

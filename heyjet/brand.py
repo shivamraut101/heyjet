@@ -80,17 +80,15 @@ def _ease(t: float) -> float:
     return t * t * (3 - 2 * t)
 
 
-def _bounce(t: float) -> float:
-    """ease-out with a little overshoot: the light lands in a corner with a bounce"""
-    t = max(0.0, min(1.0, t)) - 1
-    return 1 + 2.7 * t ** 3 + 1.7 * t ** 2
+MOVE = 0.45  # share of each hop spent gliding; the rest is a calm pause in the corner
 
 
 def light_path(order, t: float) -> tuple[float, float]:
-    """The light's position at t (in hops; 1.0 = one corner further along `order`)."""
+    """The light's position at t (in hops; 1.0 = one corner further along `order`):
+    a smooth glide to the next corner, then a pause. No overshoot: controlled, deliberate."""
     i, frac = int(t) % 4, t - int(t)
     (x0, y0), (x1, y1) = CORNERS[order[i]], CORNERS[order[(i + 1) % 4]]
-    e = _bounce(min(1.0, frac * 1.6))  # move fast, then rest in the corner
+    e = _ease(min(1.0, frac / MOVE))
     return x0 + (x1 - x0) * e, y0 + (y1 - y0) * e
 
 
@@ -145,9 +143,12 @@ def key_css(px: float, sel: str) -> str:
     name = re.sub(r"[^a-z0-9]+", "-", sel.lower()).strip("-")
     f = lambda v: f"{v * k:.2f}px"  # noqa: E731
     lw = LIGHT[2] - LIGHT[0]
-    hop = lambda order: " ".join(  # noqa: E731
-        f"{p}% {{ left: {f(CORNERS[i][0])}; top: {f(CORNERS[i][1])}; }}"
-        for p, i in zip(("0%, 100", "25", "50", "75"), order))
+    def hop(order):  # each quarter: hold in a corner, then glide to the next for MOVE of the quarter
+        held = []
+        for q, i in enumerate(order):
+            at = f"left: {f(CORNERS[i][0])}; top: {f(CORNERS[i][1])};"
+            held.append(f"{q * 25:g}%, {(q + 1) * 25 - 25 * MOVE:g}%{', 100%' if q == 0 else ''} {{ {at} }}")
+        return " ".join(held)
     return (f"{sel} {{ width: {px}px; height: {px}px; border-radius: {f(19)}; }}\n"
             f"{sel}::before {{ left: {f(SIDE[0])}; top: {f(SIDE[1])}; width: {f(SIDE[2] - SIDE[0])}; "
             f"height: {f(SIDE[3] - SIDE[1])}; border-radius: {f(13)}; }}\n"
