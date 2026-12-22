@@ -27,6 +27,13 @@ def pick_language(probs: list[tuple[str, float]]) -> str:
     return max(scores, key=scores.get) if scores else "en"
 
 
+def word_hint(vocabulary) -> str | None:
+    """Whisper's prompt, written as a normal sentence. A bare list ("heyjet, Pixory") makes Whisper
+    imitate it and drop capitals and punctuation from everything it writes."""
+    words = [w for w in vocabulary if w]
+    return f"Hello, I'm dictating. Names that come up: {', '.join(words)}." if words else None
+
+
 def is_speech(audio: np.ndarray) -> bool:
     if audio.size < RATE * MIN_SECONDS:
         return False
@@ -66,7 +73,7 @@ class Transcriber:
             audio, language=language, beam_size=1,
             temperature=0.0,  # no fallback re-decodes: they multiply latency on noisy audio
             vad_filter=True, condition_on_previous_text=False,
-            initial_prompt=(", ".join(vocabulary) or None))
+            initial_prompt=word_hint(vocabulary))
         text = " ".join(s.text.strip() for s in segments).strip()
         if text.lower() in HALLUCINATIONS:
             return "", info.language

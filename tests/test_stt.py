@@ -96,3 +96,12 @@ def test_finished_sentences_and_previews_are_reported_while_talking():
     assert pieces == ["part2"]
     text, _ = live.finish(audio)
     assert text == "part2 part3"                     # previews never become part of the text
+
+
+def test_the_word_hint_is_a_proper_sentence():
+    # found in testing: a bare word list as Whisper's prompt ("heyjet") made it drop all capitals
+    # and punctuation; a written sentence keeps both and still spells the words right
+    from heyjet.stt import word_hint
+    hint = word_hint(["heyjet", "Pixory"])
+    assert hint[0].isupper() and hint.rstrip().endswith(".") and "heyjet" in hint and "Pixory" in hint
+    assert word_hint([]) is None
