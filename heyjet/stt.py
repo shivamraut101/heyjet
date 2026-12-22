@@ -1,4 +1,5 @@
 """Speech-to-text with faster-whisper, running locally on the CPU."""
+import os
 import threading
 
 import numpy as np
@@ -19,7 +20,7 @@ def is_speech(audio: np.ndarray) -> bool:
 
 
 class Transcriber:
-    def __init__(self, model: str = "small"):
+    def __init__(self, model: str = "base"):
         self.model_name = model
         self._model = None
         self._lock = threading.Lock()
@@ -28,7 +29,10 @@ class Transcriber:
         with self._lock:
             if self._model is None:
                 from faster_whisper import WhisperModel  # heavy import, keep it off the startup path
-                self._model = WhisperModel(self.model_name, device="cpu", compute_type="int8")
+                self._model = WhisperModel(self.model_name, device="cpu", compute_type="int8",
+                                           cpu_threads=os.cpu_count() or 4)
+                # first call pays a one-off warm-up; do it now, not on the user's first dictation
+                list(self._model.transcribe(np.zeros(RATE, dtype=np.float32), beam_size=1)[0])
         return self._model
 
     def transcribe(self, audio: np.ndarray, language: str = "auto",

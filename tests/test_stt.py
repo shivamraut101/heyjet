@@ -18,6 +18,6 @@ def test_audible_second_is_speech():
 
 
 def test_transcribe_silence_returns_empty_without_loading_model():
-    t = Transcriber("small")
+    t = Transcriber("base")
     assert t.transcribe(np.zeros(16000, dtype=np.float32)) == ("", "")
     assert t._model is None
