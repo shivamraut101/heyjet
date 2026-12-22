@@ -27,7 +27,7 @@ DEFAULTS = {
     ],
     "history": True,
     "live_typing": False,        # type each finished sentence at the cursor while you speak (F9-style keys)
-    "vocabulary": [],            # words Whisper and Claude should spell exactly
+    "vocabulary": ["heyjet"],    # words Whisper and Claude should spell exactly (its own name isn't a dictionary word)
     "replacements": {},          # learned fixes: "jet brains" -> "JetBrains"
     "start_with_windows": False,
 }

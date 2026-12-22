@@ -25,6 +25,8 @@ def learn_from_edit(original: str, edited: str) -> list[tuple[str, str]]:
         if op != "replace":
             continue
         old, new = " ".join(a[i1:i2]), " ".join(b[j1:j2])
+        if len(set(old.lower().split())) < i2 - i1:  # a stutter ("pixory pixory") isn't vocabulary
+            continue
         squash = lambda t: t.lower().replace(" ", "")  # noqa: E731
         if old != new and difflib.SequenceMatcher(a=squash(old), b=squash(new)).ratio() >= MIN_LOOKALIKE:
             pairs.append((old.lower(), new))

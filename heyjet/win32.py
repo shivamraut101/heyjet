@@ -53,12 +53,19 @@ def send_keys(*events: tuple[int, bool]) -> None:
     user32.SendInput(len(events), arr, ctypes.sizeof(INPUT))
 
 
+MASK_VK = 0xE8  # an unassigned key: tapping it while Win/Alt are down stops their release opening Start or a menu
+
+
 def chord(*vks: int) -> None:
-    """Press keys in order, release in reverse, after releasing any held modifiers."""
-    held = [vk for vk in (VK_SHIFT, VK_MENU, VK_LWIN, VK_RWIN)
-            if user32.GetAsyncKeyState(vk) & 0x8000 and vk not in vks]
-    send_keys(*[(vk, True) for vk in held],
+    """Press keys in order, release in reverse, with any modifiers you're holding lifted first and
+    put back after. Without putting them back, Windows sees your physical Win release as a lone
+    Win press and opens Start/Search (found in end-to-end testing: Ctrl + Win + Shift held while
+    heyjet copied your selection)."""
+    held = [vk for vk in (VK_CONTROL, VK_SHIFT, VK_MENU, VK_LWIN, VK_RWIN) if user32.GetAsyncKeyState(vk) & 0x8000]
+    send_keys(*[(vk, True) for vk in held if vk not in vks],
               *[(vk, False) for vk in vks], *[(vk, True) for vk in reversed(vks)])
+    if held:
+        send_keys(*[(vk, False) for vk in held], (MASK_VK, False), (MASK_VK, True))
 
 
 # --- windows & processes --------------------------------------------------

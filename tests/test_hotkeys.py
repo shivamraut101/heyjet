@@ -177,3 +177,38 @@ def test_capturing_a_modifier_only_hold_for_rebinding():
     ks.event(LCTRL, True); ks.event(LWIN, True)
     ks.event(LWIN, False); ks.event(LCTRL, False)
     assert got == ["ctrl+win"]
+
+
+@pytest.mark.skipif(not __import__("os").environ.get("HEYJET_DESKTOP_TESTS"), reason="needs an interactive desktop")
+def test_releasing_win_never_opens_start_even_when_heyjet_is_busy():
+    """Found in end-to-end testing: the 'don't open Start' key waited in the event queue behind a
+    slow handler, Win was released first, and the Start/Search panel opened."""
+    import ctypes
+    import time
+
+    from heyjet import win32
+    from heyjet.hotkeys import Hotkeys
+    u = win32.user32
+
+    def fg():
+        b = ctypes.create_unicode_buffer(200)
+        u.GetWindowTextW(u.GetForegroundWindow(), b, 200)
+        return b.value
+
+    def raw(vk, up):
+        i = win32.INPUT(type=1, u=win32._INPUTUNION(ki=win32.KEYBDINPUT(wVk=vk, dwFlags=2 if up else 0)))
+        u.SendInput(1, ctypes.byref(i), ctypes.sizeof(i))
+
+    hk = Hotkeys({"dictate": "ctrl+win"}, lambda m: time.sleep(1.5), lambda m: None)  # a busy heyjet
+    hk.start()
+    try:
+        time.sleep(0.3)
+        before = fg()
+        raw(0xA2, False); raw(0x5B, False); time.sleep(0.2); raw(0x5B, True); raw(0xA2, True)
+        time.sleep(2.5)
+        after = fg()
+        if after != before and after in ("Search", "Start"):
+            raw(0x1B, False); raw(0x1B, True)  # close it again
+        assert after == before, f"Start/Search opened ({after!r})"
+    finally:
+        hk.stop()

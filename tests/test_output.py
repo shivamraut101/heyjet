@@ -2,6 +2,7 @@
 
 Run with HEYJET_DESKTOP_TESTS=1 (skipped otherwise, so CI and normal runs stay quiet).
 """
+import ctypes
 import os
 import time
 import tkinter as tk
@@ -104,3 +105,36 @@ def test_our_temporary_text_is_kept_out_of_clipboard_history():
     win32.set_text("secret dictation", private=True)
     fmt = win32.user32.RegisterClipboardFormatW("ExcludeClipboardContentFromMonitorProcessing")
     assert fmt in dict(win32.clipboard_snapshot())
+
+
+def test_reading_the_selection_while_ctrl_win_shift_are_held_never_opens_start():
+    """Found in end-to-end testing: copying the selection lifted Win in Windows' view while you
+    still held it, so your release looked like a lone Win press and opened Start/Search."""
+    import threading
+    from heyjet.hotkeys import Hotkeys
+
+    def raw(vk, up):
+        i = win32.INPUT(type=1, u=win32._INPUTUNION(ki=win32.KEYBDINPUT(wVk=vk, dwFlags=2 if up else 0)))
+        win32.user32.SendInput(1, ctypes.byref(i), ctypes.sizeof(i))
+
+    root, e = _window()
+    e.insert(0, "hello selection"); e.select_range(0, "end"); root.update()
+    title = win32.window_title(win32.foreground_hwnd())
+    hk = Hotkeys({"dictate": "ctrl+win", "dictate_screen": "ctrl+win+shift"}, lambda m: None, lambda m: None)
+    hk.start()
+    try:
+        got = []
+        raw(0xA2, False); raw(0x5B, False); _pump(root, 0.2); raw(0xA0, False)
+        threading.Thread(target=lambda: got.append(read_selection())).start()
+        for _ in range(30):
+            raw(0x5B, False); _pump(root, 0.033)  # Win auto-repeats while held
+        raw(0xA0, True); raw(0x5B, True); raw(0xA2, True)
+        _pump(root, 1.0)
+        after = win32.window_title(win32.foreground_hwnd())
+        if after != title:
+            raw(0x1B, False); raw(0x1B, True)
+        assert got == ["hello selection"]
+        assert after == title, f"Start/Search opened ({after!r})"
+    finally:
+        hk.stop()
+        root.destroy()

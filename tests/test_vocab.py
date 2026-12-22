@@ -63,3 +63,9 @@ def test_a_fix_never_fires_on_text_that_is_already_right():
     assert apply("I use Jet brains daily", reps) == "I use Jet brains daily"   # was "Jet brains brains"
     assert apply("I use jet daily", reps) == "I use Jet brains daily"
     assert apply(apply("teh jet", reps), reps) == "the Jet brains"
+
+
+def test_stutters_are_not_learned_as_fixes():
+    # found by property testing: "pixory pixory" -> "Pixory" kept re-applying to its own result
+    assert learn_from_edit("pixory pixory pixory", "pixory Pixory") == [] or \
+        all(len(set(o.split())) == len(o.split()) for o, _ in learn_from_edit("pixory pixory pixory", "pixory Pixory"))

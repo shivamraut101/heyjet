@@ -29,7 +29,7 @@ _NAME_OF = {vk: n for n, vk in NAMES.items()}
 MOD_ORDER = ("ctrl", "shift", "alt", "win")
 
 
-MASK_VK = 0xE8  # an unassigned key: tapped while a chord is held so Win/Alt release opens no menu
+MASK_VK = win32.MASK_VK  # tapped while a chord is held so Win/Alt release opens no menu
 
 
 def parse(binding: str) -> tuple[frozenset, int | None]:
@@ -239,8 +239,6 @@ class Hotkeys:
                     self.on_switch(mode)
                 elif kind == "cancel":
                     self.on_cancel(mode)
-                elif kind == "mask":  # a tagged, meaningless key so releasing Win/Alt opens no menu
-                    win32.send_keys((MASK_VK, False), (MASK_VK, True))
                 elif kind == "call":
                     mode()
             except Exception:
@@ -256,7 +254,10 @@ class Hotkeys:
                                                                      WM_SYSKEYDOWN, WM_SYSKEYUP):
                     swallow, actions = self.state.event(k.vkCode, wparam in (WM_KEYDOWN, WM_SYSKEYDOWN))
                     for a in actions:
-                        self._events.put(a)
+                        if a[0] == "mask":  # right now, never behind a slow handler: Win's release must not open Start
+                            win32.send_keys((MASK_VK, False), (MASK_VK, True))
+                        else:
+                            self._events.put(a)
                     if swallow:
                         return 1
             return u.CallNextHookEx(None, code, wparam, lparam)
