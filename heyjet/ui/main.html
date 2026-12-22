@@ -389,7 +389,7 @@ function renderHistory() {
     if (e.app) add(appName(e.app));
     if (e.screen) add("Saw your screen", "saw");
     if (e.mode !== "ask" && e.claude) add("Tidied by Claude");
-    if (e.ms) add((e.ms / 1000).toFixed(1) + " s");
+    if (e.release_to_paste_ms) { const t = document.createElement("span"); t.textContent = (e.release_to_paste_ms / 1000).toFixed(1) + " s"; t.title = "From releasing the key to the text appearing"; meta.append(t); }
     $(".copy", li).onclick = async (ev) => {
       await api.copy(e.text); ev.target.textContent = "Copied"; ev.target.classList.add("copied");
       setTimeout(() => { ev.target.textContent = "Copy"; ev.target.classList.remove("copied"); }, 1400);
