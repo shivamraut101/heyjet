@@ -320,3 +320,66 @@ def test_selection_holding_a_secret_is_not_shared():
     press(app, "dictate_screen")
     assert p["brain"].calls[0][4].get("selection") is None
     assert any(n == "notice" and "selection" in d["text"].lower() for n, d in p["ui"].events)
+
+
+# --- v2 feature 2: follow-up chat ------------------------------------------------------
+class CountingBrain(FakeBrain):
+    def ask(self, mode, text, app, image=None, **kw):
+        super().ask(mode, text, app, image, **kw)
+        return f"answer {len(self.calls)}"
+
+
+def test_follow_up_remembers_the_last_eight_turns():
+    app, p, _ = make(transcriber=FakeTranscriber("and then?"), brain=CountingBrain())
+    for _ in range(10):
+        press(app, "ask")
+    ctx = p["brain"].calls[-1][4]["context"]
+    assert len(ctx) == 8 and ctx[-1] == ("and then?", "answer 9")
+
+
+def test_conversation_resets_after_ten_idle_minutes():
+    app, p, _ = make(transcriber=FakeTranscriber("what is this"))
+    press(app, "ask")
+    app._asks = type(app._asks)(((q, a, t - 601) for q, a, t in app._asks), maxlen=app._asks.maxlen)
+    press(app, "ask")
+    assert p["brain"].calls[1][4]["context"] == []
+
+
+def test_a_slow_conversation_is_kept_while_turns_keep_coming():
+    # memory expires 10 min after the LAST turn, not 10 min after each turn was asked
+    app, p, _ = make(transcriber=FakeTranscriber("go on"), brain=CountingBrain())
+    press(app, "ask")
+    press(app, "ask")
+    q, a, t = app._asks[0]
+    app._asks[0] = (q, a, t - 900)  # first turn is old, but the second one is fresh
+    press(app, "ask")
+    assert len(p["brain"].calls[-1][4]["context"]) == 2
+
+
+def test_saying_new_chat_forgets_the_conversation():
+    app, p, _ = make(transcriber=FakeTranscriber("what is this"))
+    press(app, "ask")
+    app.transcriber = FakeTranscriber("New chat.")
+    press(app, "ask")
+    assert len(p["brain"].calls) == 1  # nothing to ask
+    assert any(n == "notice" and "new chat" in d["text"].lower() for n, d in p["ui"].events)
+    app.transcriber = FakeTranscriber("what is that")
+    press(app, "ask")
+    assert p["brain"].calls[-1][4]["context"] == []
+
+
+def test_new_topic_followed_by_a_question_asks_it_fresh():
+    app, p, _ = make(transcriber=FakeTranscriber("what is this"))
+    press(app, "ask")
+    app.transcriber = FakeTranscriber("New topic, what's the capital of France?")
+    press(app, "ask")
+    mode, text, *_rest, kw = p["brain"].calls[-1]
+    assert text == "what's the capital of France?" and kw["context"] == []
+
+
+def test_answer_card_shows_earlier_turns():
+    app, p, _ = make(transcriber=FakeTranscriber("go on"), brain=CountingBrain())
+    press(app, "ask")
+    press(app, "ask")
+    last = [d for n, d in p["ui"].events if n == "answer"][-1]
+    assert last["earlier"] == [{"q": "go on", "a": "answer 1"}]

@@ -1,4 +1,5 @@
 """The pipeline: key down -> listen (and look) -> key up -> transcribe -> Claude -> paste / speak."""
+import re
 import threading
 import time
 from collections import deque
@@ -7,8 +8,10 @@ from dataclasses import dataclass
 from . import brain as brain_mod
 from . import privacy
 
-ASK_MEMORY_SECONDS = 180
-ASK_MEMORY_TURNS = 2
+ASK_MEMORY_SECONDS = 600   # a conversation ends after 10 minutes without a question
+ASK_MEMORY_TURNS = 8
+CARD_EARLIER_TURNS = 3
+NEW_CHAT_RE = re.compile(r"^\s*new\s+(chat|topic|conversation)\b[\s,.!?:;-]*", re.I)
 HOLD_MODES = ("dictate", "dictate_screen", "ask")
 SCREEN_MODES = ("dictate_screen", "ask")
 
@@ -227,14 +230,25 @@ class App:
 
     def _ask(self, question, app_name, image, selection=None) -> None:
         now = time.monotonic()
-        context = [(q, a) for q, a, t in self._asks if now - t < ASK_MEMORY_SECONDS]
+        m = NEW_CHAT_RE.match(question)
+        if m:
+            self._asks.clear()
+            question = question[m.end():].strip()
+            if not question:
+                self.ui.state("notice", text="Started a new chat")
+                return
+        if self._asks and now - self._asks[-1][2] >= ASK_MEMORY_SECONDS:
+            self._asks.clear()
+        context = [(q, a) for q, a, _ in self._asks]
         try:
             answer = self.brain.ask("ask", question, app_name, image, context=context, selection=selection)
         except brain_mod.BrainError as e:
             self.ui.state("error", text=f"Claude unavailable: {e}")
             return
         self._asks.append((question, answer, now))
-        self.ui.state("answer", question=question, text=answer)
+        self.ui.state("answer", question=question, text=answer,
+                      earlier=[{"q": q, "a": a} for q, a in context[-CARD_EARLIER_TURNS:]],
+                      key=self.settings.get("keys", {}).get("ask", "").upper())
         self.voice.speak(answer, self.settings)
         if self.log and self.settings.get("history", True):
             from . import store

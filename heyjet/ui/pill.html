@@ -68,8 +68,10 @@
     padding: 14px 16px 12px; border-bottom: 1px solid var(--line);
     color: var(--text); font-size: 14px; line-height: 1.5;
   }
-  .card .q { color: var(--dim); font-size: 12.5px; margin-bottom: 6px; }
-  .card .a { max-height: 150px; overflow: auto; }
+  .card .thread { max-height: 260px; overflow: auto; }
+  .card .q { color: var(--jet-soft); font-size: 12.5px; margin-bottom: 6px; }
+  .card .turn { color: var(--dim); font-size: 12.5px; padding-bottom: 10px; margin-bottom: 10px; border-bottom: 1px solid var(--line); }
+  .card .turn .q { margin-bottom: 2px; }
   .card.open { display: block; animation: fade 160ms ease-out; }
   .card .hint { color: var(--dim); font-size: 12px; margin-top: 8px; }
 
@@ -80,8 +82,11 @@
 </head>
 <body>
   <div class="card" id="card" role="status" aria-live="polite">
-    <div class="q" id="q"></div>
-    <div class="a" id="a"></div>
+    <div class="thread" id="thread">
+      <div id="earlier"></div>
+      <div class="q" id="q"></div>
+      <div class="a" id="a"></div>
+    </div>
     <div class="hint" id="hint">Press Esc to stop speaking</div>
   </div>
   <div class="pill" id="pill" role="status" aria-live="polite">
@@ -107,7 +112,7 @@
   const ctx = canvas.getContext("2d");
   const BARS = 30;
   let levels = new Array(BARS).fill(0);
-  let started = 0, clock = null, hideTimer = null, speaking = false, current = "idle";
+  let started = 0, clock = null, hideTimer = null, speaking = false, current = "idle", followKey = "";
 
   const api = (name, ...args) => window.pywebview && window.pywebview.api[name](...args);
   let lastSize = "";
@@ -197,7 +202,16 @@
         case "answer":
           document.getElementById("q").textContent = d.question;
           document.getElementById("a").textContent = d.text;
+          const earlier = document.getElementById("earlier");
+          earlier.replaceChildren(...(d.earlier || []).map(t => {
+            const el = document.createElement("div"); el.className = "turn";
+            const q = document.createElement("div"); q.className = "q"; q.textContent = t.q;
+            const a = document.createElement("div"); a.textContent = t.a;
+            el.append(q, a); return el;
+          }));
+          followKey = d.key || "";
           card.classList.add("open");
+          const thread = document.getElementById("thread"); thread.scrollTop = thread.scrollHeight;
           setClass("answer", ["speaking"]); label.textContent = "Speaking"; time.textContent = "";
           show(false); scheduleHide(12000); break;
         case "reading":
@@ -206,7 +220,10 @@
           show(fresh); scheduleHide(15000); break;
         case "speaking":
           speaking = !!d.on;
-          document.getElementById("hint").hidden = !speaking;
+          const hint = document.getElementById("hint");
+          hint.textContent = speaking ? "Press Esc to stop speaking"
+            : `Hold ${followKey || "the ask key"} to follow up · say "new chat" to start over`;
+          hint.hidden = !speaking && !card.classList.contains("open");
           if (!speaking) { label.textContent = "Done"; scheduleHide(card.classList.contains("open") ? 5000 : 600); }
           break;
         case "idle":
