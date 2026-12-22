@@ -97,7 +97,7 @@ def main() -> None:
     app = App(ui=ui, settings=settings, recorder=recorder,
               transcriber=Transcriber(settings["whisper_model"]), brain=brain, voice=voice,
               border=border, screen=screen, paste=output.paste, read_selection=output.read_selection)
-    hotkeys = Hotkeys(settings["keys"], app.on_down, app.on_up, on_escape=app.stop_speaking)
+    hotkeys = Hotkeys(settings["keys"], app.on_down, app.on_up, on_escape=app.on_escape)
     tray = None
 
     def load_models():
@@ -152,6 +152,7 @@ def main() -> None:
     ui.on_test_voice = lambda text: voice.speak(text, app.settings)
     ui.on_mic_test = on_mic_test
     ui.on_pause = on_pause
+    ui.on_confirm = app.confirm
 
     def quit_all(*_):
         for fn in (hotkeys.stop, voice.close, brain.close, border.close):

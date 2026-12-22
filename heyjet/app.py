@@ -4,9 +4,10 @@ import threading
 import time
 from collections import deque
 from dataclasses import dataclass
+from pathlib import Path
 
 from . import brain as brain_mod
-from . import privacy, vocab
+from . import actions, privacy, vocab
 
 ASK_MEMORY_SECONDS = 600   # a conversation ends after 10 minutes without a question
 ASK_MEMORY_TURNS = 8
@@ -28,6 +29,7 @@ class Shot:
 
 class App:
     SHOT_WAIT = 5.0  # s to wait for a screenshot still being taken when the key is released
+    CONFIRM_SECONDS = 20  # a proposed action waits this long for the ask key to be tapped again
 
     def __init__(self, *, ui, settings, recorder, transcriber, brain, voice, border, screen,
                  redact=privacy.redact, paste, read_selection, log=True, background=True):
@@ -45,6 +47,8 @@ class App:
         self._asks: deque = deque(maxlen=ASK_MEMORY_TURNS)
         self._timing: dict = {}
         self._req = 0  # request generation: a late screenshot thread checks it before acting
+        self.pending: dict | None = None  # an action Claude proposed, waiting for confirmation
+        self.run_action = actions.run
 
     # --- key events (called from the hotkey thread) ---------------------------
     def on_down(self, mode: str) -> None:
@@ -58,6 +62,11 @@ class App:
             return
         if mode not in HOLD_MODES:
             return
+        if self.pending:
+            p, self.pending = self.pending, None
+            if mode == "ask" and time.monotonic() - p["at"] < self.CONFIRM_SECONDS:
+                self._run(self._do_action, p)  # this tap confirms; its key-up is ignored
+                return  # any other key drops the proposal and does its own job
         if not self._busy.acquire(blocking=False):
             self.ui.state("notice", text="Still working on the last one…")
             return
@@ -100,6 +109,22 @@ class App:
             return
         self._stop_ms = int((time.monotonic() - self._t_up) * 1000)
         self._run(self._process, mode, audio)
+
+    def on_escape(self) -> None:
+        if self.pending:
+            self.confirm(False)
+        else:
+            self.stop_speaking()
+
+    def confirm(self, yes: bool) -> None:
+        """Do (or drop) the action Claude proposed: the ask key, Esc, or the card's buttons."""
+        p, self.pending = self.pending, None
+        if not p:
+            return
+        if yes and time.monotonic() - p["at"] < self.CONFIRM_SECONDS:
+            self._run(self._do_action, p)
+        else:
+            self.ui.state("notice", text="Cancelled")
 
     def stop_speaking(self) -> bool:
         if self.voice.speaking:
@@ -262,15 +287,62 @@ class App:
         except brain_mod.BrainError as e:
             self.ui.state("error", text=f"Claude unavailable: {e}")
             return
-        self._asks.append((question, answer, now))
-        self.ui.state("answer", question=question, text=answer,
-                      earlier=[{"q": q, "a": a} for q, a in context[-CARD_EARLIER_TURNS:]],
-                      key=self.settings.get("keys", {}).get("ask", "").upper())
-        self.voice.speak(answer, self.settings)
+        say, action = actions.parse_reply(answer)
+        say = say or answer
+        self._asks.append((question, say, now))
+        if action:
+            self.pending = {"action": action, "question": question, "app": app_name, "at": now}
+            if action["type"] == "open_app" and self.background:  # the app list takes ~3 s to read
+                threading.Thread(target=actions.start_apps, daemon=True).start()
+            self.ui.state("confirm", question=question, text=say, action=actions.describe(action),
+                          key=self._ask_key())
+            answer = say
+        else:
+            answer = say
+            self.ui.state("answer", question=question, text=answer,
+                          earlier=[{"q": q, "a": a} for q, a in context[-CARD_EARLIER_TURNS:]],
+                          key=self._ask_key())
+            self.voice.speak(answer, self.settings)
         if self.log and self.settings.get("history", True):
             from . import store
             store.append_history({"mode": "ask", "raw": question, "text": answer, "app": app_name,
                                   "claude": True, "screen": image is not None})
+
+    def _ask_key(self) -> str:
+        return self.settings.get("keys", {}).get("ask", "").upper()
+
+    def _do_action(self, p: dict) -> None:
+        if not self._busy.acquire(blocking=False):
+            self.ui.state("notice", text="Still working on the last one…")
+            return
+        a = p["action"]
+        try:
+            self.ui.state("thinking", mode="ask")
+            r = self.run_action(a)
+            if "document" in r:
+                name, text = r["document"]
+                context = [(q, ans) for q, ans, _ in self._asks]
+                try:
+                    reply = self.brain.ask("ask", a["question"], p["app"], None, context=context,
+                                           document=(name, text))
+                except brain_mod.BrainError as e:
+                    self.ui.state("error", text=f"Claude unavailable: {e}")
+                    return
+                say = actions.parse_reply(reply)[0] or reply
+                self._asks.append((a["question"], say, time.monotonic()))
+                self.ui.state("answer", question=f"{a['question']} ({name})", text=say, key=self._ask_key())
+                self.voice.speak(say, self.settings)
+                return
+            say, files = r["say"], r.get("files") or []
+            shown = say + "".join(f"\n{i}. {Path(f).name}" for i, f in enumerate(files, 1))
+            remembered = say + "".join(f"\n{i}. {f}" for i, f in enumerate(files, 1))
+            self._asks.append((f"(heyjet did: {actions.describe(a)})", remembered, time.monotonic()))
+            self.ui.state("answer", question=actions.describe(a), text=shown, key=self._ask_key())
+            self.voice.speak(say, self.settings)
+        except Exception as e:
+            self.ui.state("error", text=f"Couldn't do that: {e}"[:160])
+        finally:
+            self._busy.release()
 
     def _read_aloud(self) -> None:
         text = self.read_selection()

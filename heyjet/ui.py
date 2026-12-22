@@ -13,7 +13,7 @@ from . import screen, store, win32
 
 UI_DIR = Path(__file__).parent / "ui"
 PILL_TITLE = "heyjet-pill"
-SHOW_STATES = {"listening", "thinking", "done", "notice", "error", "answer", "reading"}
+SHOW_STATES = {"listening", "thinking", "done", "notice", "error", "answer", "reading", "confirm"}
 BROWSERS = {"google chrome", "microsoft edge", "mozilla firefox", "brave", "opera", "arc"}
 
 u = win32.user32
@@ -103,6 +103,10 @@ class Api:
     def hide_pill(self):
         self._ui.hide_pill()
 
+    def confirm(self, yes):
+        if self._ui.on_confirm:
+            self._ui.on_confirm(bool(yes))
+
     def pill_resize(self, width, height):
         self._ui.resize_pill(width, height)
 
@@ -180,7 +184,7 @@ class Ui:
     def __init__(self):
         self.api = Api(self)
         self.on_settings = self.on_capture_key = self.on_test_voice = None
-        self.on_mic_test = self.on_pause = None
+        self.on_mic_test = self.on_pause = self.on_confirm = None
         self.status = {"stage": "starting", "detail": "Loading speech models…"}
         self._pill_hwnd = 0
         self._pill_visible = False

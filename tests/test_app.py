@@ -407,3 +407,103 @@ def test_claude_is_told_the_vocabulary():
     app, p, _ = make(settings=s, transcriber=FakeTranscriber("um so pixory is great"))
     press(app, "dictate")
     assert p["brain"].calls[0][4]["vocabulary"] == ["Pixory"]
+
+
+# --- v2 feature 4: actions with approval ------------------------------------------------
+import json as _json
+
+
+def action_reply(say, action):
+    return _json.dumps({"say": say, "action": action})
+
+
+def make_actor(reply, ran=None, **over):
+    ran = [] if ran is None else ran
+
+    def run(a, **kw):
+        ran.append(a)
+        return {"say": "Done it."}
+    app, p, pasted = make(transcriber=FakeTranscriber("open youtube"), brain=FakeBrain(reply), **over)
+    app.run_action = run
+    return app, p, ran
+
+
+def test_an_action_is_only_proposed_until_confirmed():
+    app, p, ran = make_actor(action_reply("Opening YouTube.", {"type": "open_url", "url": "youtube.com"}))
+    press(app, "ask")
+    assert ran == []
+    confirm = [d for n, d in p["ui"].events if n == "confirm"][-1]
+    assert confirm["action"] == "Open youtube.com" and confirm["text"] == "Opening YouTube."
+    assert app.pending
+
+
+def test_tapping_the_ask_key_again_confirms():
+    app, p, ran = make_actor(action_reply("Opening YouTube.", {"type": "open_url", "url": "youtube.com"}))
+    press(app, "ask")
+    press(app, "ask")
+    assert ran == [{"type": "open_url", "url": "https://youtube.com"}]
+    assert p["recorder"].started == 1  # the confirming tap didn't start a new recording
+    assert not app.pending
+    assert any(n == "answer" and d["text"] == "Done it." for n, d in p["ui"].events)
+
+
+def test_escape_cancels_a_proposed_action():
+    app, p, ran = make_actor(action_reply("Opening YouTube.", {"type": "open_url", "url": "youtube.com"}))
+    press(app, "ask")
+    app.on_escape()
+    press(app, "ask")  # a new question, not a confirmation
+    assert ran == [] and p["recorder"].started == 2
+    assert any(n == "notice" and "Cancelled" in d["text"] for n, d in p["ui"].events)
+
+
+def test_a_proposed_action_expires():
+    app, p, ran = make_actor(action_reply("Opening YouTube.", {"type": "open_url", "url": "youtube.com"}))
+    press(app, "ask")
+    app.pending["at"] -= app.CONFIRM_SECONDS + 1
+    press(app, "ask")
+    assert ran == []
+
+
+def test_other_keys_cancel_a_proposed_action():
+    app, p, ran = make_actor(action_reply("Opening YouTube.", {"type": "open_url", "url": "youtube.com"}))
+    press(app, "ask")
+    press(app, "dictate")
+    assert ran == [] and not app.pending
+
+
+def test_found_files_go_into_the_conversation_so_you_can_open_one():
+    app, p, _ = make_actor(action_reply("Looking.", {"type": "find_files", "query": "resume"}))
+    app.run_action = lambda a, **kw: {"say": "I found 1 file.", "files": [r"C:\Users\me\Documents\Resume.pdf"]}
+    press(app, "ask")
+    press(app, "ask")
+    q, a, _t = app._asks[-1]
+    assert r"C:\Users\me\Documents\Resume.pdf" in a
+    shown = [d for n, d in p["ui"].events if n == "answer"][-1]
+    assert "Resume.pdf" in shown["text"]
+
+
+def test_read_file_sends_the_document_to_claude_and_speaks_the_answer():
+    app, p, _ = make_actor(action_reply("Reading it.", {"type": "read_file", "query": "notes", "question": "when?"}))
+    app.run_action = lambda a, **kw: {"say": "", "document": ("notes.md", "Ship on 3rd.")}
+    press(app, "ask")
+    p["brain"].reply = action_reply("On the 3rd.", None)
+    press(app, "ask")
+    mode, text, *_r, kw = p["brain"].calls[-1]
+    assert kw["document"] == ("notes.md", "Ship on 3rd.") and text == "when?"
+    assert p["voice"].said[-1] == "On the 3rd."
+
+
+def test_plain_json_answer_is_spoken_without_an_action():
+    app, p, ran = make_actor(action_reply("It's sunny.", None))
+    press(app, "ask")
+    assert p["voice"].said == ["It's sunny."] and not app.pending
+
+
+def test_buttons_on_the_card_confirm_or_cancel():
+    app, p, ran = make_actor(action_reply("Opening YouTube.", {"type": "open_url", "url": "youtube.com"}))
+    press(app, "ask")
+    app.confirm(False)
+    assert ran == [] and not app.pending
+    press(app, "ask")
+    app.confirm(True)
+    assert len(ran) == 1

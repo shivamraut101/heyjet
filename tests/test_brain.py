@@ -86,3 +86,18 @@ def test_ask_includes_the_selection():
     from heyjet.brain import build_message
     prompt = build_message("ask", "what does this mean", "Edge", selection="ephemeral")["message"]["content"][-1]["text"]
     assert "ephemeral" in prompt
+
+
+def test_ask_prompt_offers_only_the_allowed_actions_as_json():
+    from heyjet.actions import SPEC
+    from heyjet.brain import build_message
+    prompt = build_message("ask", "open youtube", "Edge")["message"]["content"][-1]["text"]
+    assert '"say"' in prompt and '"action"' in prompt
+    for kind in SPEC:
+        assert kind in prompt
+
+
+def test_ask_can_carry_a_document():
+    from heyjet.brain import build_message
+    prompt = build_message("ask", "when do we ship?", "Edge", document=("notes.md", "Ship on 3rd."))["message"]["content"][-1]["text"]
+    assert "notes.md" in prompt and "Ship on 3rd." in prompt

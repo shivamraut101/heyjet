@@ -57,11 +57,20 @@ Transcript:
 {text}
 >>>"""
 
-ASK = """The user is asking you a question out loud{about}. Answer it.
-- Your answer will be spoken by a text-to-speech voice: at most 3 short sentences, plain words, no markdown, no lists, no URLs.
-- Answer in the language the question was asked in. If that is Hindi, write the answer in Devanagari script.
-- If the screenshot doesn't contain what is needed, say so in one sentence.
-- Active app: {app}.{selection}{context}
+ASK = """The user is asking you something out loud{about}. Reply with JSON only, no other text:
+{{"say": "<your spoken answer>", "action": null}}
+- "say" will be spoken by a text-to-speech voice: at most 3 short sentences, plain words, no markdown, no lists, no URLs.
+- Answer in the language the question was asked in. If that is Hindi, write "say" in Devanagari script.
+- If the screenshot or document doesn't contain what is needed, say so in one sentence.
+- If the user asks you to DO something that one of these actions does, set "action" to it and make "say" one short sentence about what you will do (the user confirms before it happens):
+  {{"type": "open_url", "url": "https://..."}}   open a website
+  {{"type": "open_app", "name": "Visual Studio Code"}}   open an installed app (use its full Start-menu name)
+  {{"type": "find_files", "query": "resume"}}   find files by name in Desktop, Documents, Downloads, OneDrive
+  {{"type": "open_file", "path": "C:\\\\Users\\\\..."}}   open a file listed earlier in this conversation (never invent a path)
+  {{"type": "read_file", "query": "meeting notes", "question": "what did we decide?"}}   read a document of theirs to answer a question about it
+  {{"type": "save_note", "title": "Groceries", "text": "- milk\\n- eggs"}}   save a note for them
+  Use at most one action. Anything else (sending messages, deleting, running commands) you cannot do: say so.
+- Active app: {app}.{selection}{document}{context}
 Question:
 <<<
 {text}
@@ -101,7 +110,7 @@ def clean_reply(s: str) -> str:
 
 def build_message(mode: str, text: str, app: str, image_jpeg: bytes | None = None, *,
                   script: str = "roman", context=(), selection: str | None = None,
-                  vocabulary=()) -> dict:
+                  vocabulary=(), document: tuple[str, str] | None = None) -> dict:
     vocab = ("\n- Spell these words exactly like this when they occur: " + ", ".join(vocabulary)) if vocabulary else ""
     script_name = "Devanagari" if script == "devanagari" else "Roman (Latin letters, Hinglish)"
     if mode == "ask":
@@ -110,8 +119,10 @@ def build_message(mode: str, text: str, app: str, image_jpeg: bytes | None = Non
             ctx = "\n- Earlier in this conversation:\n" + "\n".join(
                 f"  Q: {q}\n  A: {a}" for q, a in context)
         sel = f"\n- They have this text selected:\n<<<\n{selection}\n>>>" if selection else ""
+        doc = (f"\n- They approved sending you their file \"{document[0]}\" to answer this:\n<<<\n{document[1]}\n>>>"
+               if document else "")
         prompt = ASK.format(about=" about what is on their screen (screenshot attached)" if image_jpeg else "",
-                            app=app or "unknown", selection=sel, context=ctx, text=text)
+                            app=app or "unknown", selection=sel, document=doc, context=ctx, text=text)
     elif selection:
         prompt = EDIT.format(app=app or "unknown", script=script_name, selection=selection, text=text, vocab=vocab,
                              screen=("\n- A screenshot of the window is attached for context." if image_jpeg else ""))
@@ -178,7 +189,7 @@ class Brain:
 
     def ask(self, mode: str, text: str, app: str, image: bytes | None = None, *,
             script: str = "roman", context=(), selection: str | None = None, vocabulary=(),
-            timeout: float = 30) -> str:
+            document: tuple[str, str] | None = None, timeout: float = 30) -> str:
         p = self._take()
         self.start()  # next request's spare starts warming now
         result: dict = {}
@@ -187,7 +198,7 @@ class Brain:
             try:
                 p.stdin.write(json.dumps(build_message(mode, text, app, image, script=script,
                                                        context=context, selection=selection,
-                                                       vocabulary=vocabulary)) + "\n")
+                                                       vocabulary=vocabulary, document=document)) + "\n")
                 p.stdin.flush()
                 for line in p.stdout:
                     try:
