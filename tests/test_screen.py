@@ -68,3 +68,23 @@ def test_border_is_visible_on_screen_but_not_in_captures():
     finally:
         border.close()
         root.destroy()
+
+
+@desktop
+def test_desktop_capture_blacks_out_denied_windows():
+    from heyjet.store import DEFAULTS
+    root = tk.Tk()
+    root.title("Bitwarden - test vault")
+    root.geometry("400x300+300+300")
+    root.configure(bg="#00ff00")
+    for _ in range(30):
+        root.update()
+        time.sleep(0.02)
+    try:
+        img, rules = screen.capture_desktop(DEFAULTS["deny_list"])
+        l, t, r, b = screen.foreground().rect
+        vx, vy, _, _ = screen.virtual_screen()
+        assert "bitwarden" in rules
+        assert img.convert("RGB").getpixel(((l + r) // 2 - vx, (t + b) // 2 - vy)) == (0, 0, 0)
+    finally:
+        root.destroy()
