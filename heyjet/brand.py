@@ -6,23 +6,26 @@ it hops corner to corner clockwise while you speak and anticlockwise while heyje
 blue = ready, red = seeing your screen or recording a meeting, grey = paused.
 Volt blue, white and ink; Archivo is the brand typeface.
 """
+import re
 from pathlib import Path
 
-from PIL import Image, ImageDraw, ImageFont
+from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
-VOLT = (61, 90, 254)       # #3D5AFE  the brand: tile, light, everything you click
+VOLT = (61, 90, 254)       # #3D5AFE  the brand blue: the light, everything you click
+SKY_TOP = (124, 150, 255)  # #7C96FF  the tile's gradient: soft periwinkle at the top...
+SKY_BOTTOM = (56, 82, 240) # #3852F0  ...deepening to blue at the bottom
 INK = (14, 15, 19)         # #0E0F13  text, the pill
 WHITE = (255, 255, 255)    # the key's face
 KEYSIDE = (196, 200, 214)  # #C4C8D6  the key's side
 SEEING = (255, 59, 48)     # #FF3B30  "heyjet is looking at your screen" and "recording"
 STONE = (150, 153, 162)    # paused
 
-FACE = (13, 15, 51, 46)    # the key's top, in a 64-unit box
-SIDE = (13, 15, 51, 52)    # the key's body, showing below the top
-LIGHT = (38, 21, 45, 28)   # the light on the key
+FACE = (9, 10, 55, 46)     # the key's top, in a 64-unit box: a big, friendly key
+SIDE = (9, 10, 55, 54)     # the key's body, showing below the top
+LIGHT = (41.5, 16, 49.5, 24)  # the light on the key
 UNLIT = (214, 218, 230)    # the light while off (only in the animation)
 # where the light can sit, in hop order: clockwise from its resting place (top right)
-CORNERS = [(38, 21), (38, 34), (19, 34), (19, 21)]  # top-right, bottom-right, bottom-left, top-left
+CORNERS = [(41.5, 16), (41.5, 33), (14.5, 33), (14.5, 16)]  # top-right, bottom-right, bottom-left, top-left
 CLOCKWISE = [0, 1, 2, 3]       # you are speaking
 ANTICLOCKWISE = [0, 3, 2, 1]   # heyjet is speaking
 FONT = Path(__file__).parent / "ui" / "fonts" / "Archivo.ttf"
@@ -37,13 +40,25 @@ def mark(size: int = 64, *, paused: bool = False, recording: bool = False,
     k = size * s / 64
     img = Image.new("RGBA", (size * s, size * s), (0, 0, 0, 0))
     d = ImageDraw.Draw(img)
-    tile = STONE if paused else VOLT
     lamp = light or (STONE if paused else SEEING if recording else VOLT)
-    dy = 3.5 * press  # the face sinks into the key's body
-    d.rounded_rectangle((1 * k, 1 * k, 63 * k, 63 * k), radius=15 * k, fill=tile + (255,))
-    d.rounded_rectangle(tuple(v * k for v in SIDE), radius=9 * k, fill=KEYSIDE + (255,))
+    dy = 4.5 * press  # the face sinks into the key's body
+    top, bottom = ((170, 172, 180), (140, 143, 152)) if paused else (SKY_TOP, SKY_BOTTOM)
+    full = size * s
+    grad = Image.new("RGBA", (1, full))
+    for y in range(full):  # a soft vertical hue of blue
+        t = y / (full - 1)
+        grad.putpixel((0, y), tuple(int(top[c] * (1 - t) + bottom[c] * t) for c in range(3)) + (255,))
+    shape = Image.new("L", (full, full), 0)
+    ImageDraw.Draw(shape).rounded_rectangle((1 * k, 1 * k, 63 * k, 63 * k), radius=19 * k, fill=255)
+    img.paste(grad.resize((full, full)), (0, 0), shape)
+    shadow = Image.new("RGBA", img.size, (0, 0, 0, 0))  # the key sits on the tile, softly
+    ImageDraw.Draw(shadow).rounded_rectangle(tuple(v * k for v in (SIDE[0], SIDE[1] + 2.5, SIDE[2], SIDE[3] + 2.5)),
+                                             radius=13 * k, fill=(10, 20, 80, 70))
+    img.alpha_composite(shadow.filter(ImageFilter.GaussianBlur(2.2 * k)))
+    d = ImageDraw.Draw(img)
+    d.rounded_rectangle(tuple(v * k for v in SIDE), radius=13 * k, fill=KEYSIDE + (255,))
     x0, y0, x1, y1 = FACE
-    d.rounded_rectangle((x0 * k, (y0 + dy) * k, x1 * k, (y1 + dy) * k), radius=9 * k, fill=WHITE + (255,))
+    d.rounded_rectangle((x0 * k, (y0 + dy) * k, x1 * k, (y1 + dy) * k), radius=13 * k, fill=WHITE + (255,))
     lx0, ly0, lx1, ly1 = LIGHT
     if at:
         lx0, ly0 = at
@@ -124,6 +139,25 @@ def tray_frames(order, *, recording: bool = False, steps: int = 4) -> list[Image
     return [mark(64, recording=recording, at=light_path(order, i / steps)) for i in range(4 * steps)]
 
 
+def key_css(px: float, sel: str) -> str:
+    """CSS for the live key in the app at `px` pixels, with the mark's exact proportions."""
+    k = px / 64
+    name = re.sub(r"[^a-z0-9]+", "-", sel.lower()).strip("-")
+    f = lambda v: f"{v * k:.2f}px"  # noqa: E731
+    lw = LIGHT[2] - LIGHT[0]
+    hop = lambda order: " ".join(  # noqa: E731
+        f"{p}% {{ left: {f(CORNERS[i][0])}; top: {f(CORNERS[i][1])}; }}"
+        for p, i in zip(("0%, 100", "25", "50", "75"), order))
+    return (f"{sel} {{ width: {px}px; height: {px}px; border-radius: {f(19)}; }}\n"
+            f"{sel}::before {{ left: {f(SIDE[0])}; top: {f(SIDE[1])}; width: {f(SIDE[2] - SIDE[0])}; "
+            f"height: {f(SIDE[3] - SIDE[1])}; border-radius: {f(13)}; }}\n"
+            f"{sel} .face {{ left: {f(FACE[0])}; top: {f(FACE[1])}; width: {f(FACE[2] - FACE[0])}; "
+            f"height: {f(FACE[3] - FACE[1])}; border-radius: {f(13)}; }}\n"
+            f"{sel} .lamp, {sel} .light {{ left: {f(LIGHT[0])}; top: {f(LIGHT[1])}; width: {f(lw)}; height: {f(lw)}; }}\n"
+            f"@keyframes {name}-cw {{ {hop(CLOCKWISE)} }}\n"
+            f"@keyframes {name}-ccw {{ {hop(ANTICLOCKWISE)} }}")
+
+
 def write_assets(repo: Path) -> None:
     """Regenerate every brand file from mark(): run `python -m heyjet.brand` after changing it."""
     sizes = [16, 20, 24, 32, 40, 48, 64, 128, 256]
@@ -134,6 +168,13 @@ def write_assets(repo: Path) -> None:
     mark(512).save(repo / "docs/brand/mark-512.png")
     mark(192).save(repo / "docs/brand/mark.png")
     animate(repo / "docs/brand/mark-animated.gif")
+    for page, px, sel in (("pill.html", 34, ".key"), ("main.html", 42, ".mark .key")):
+        path = repo / "heyjet/ui" / page
+        html = path.read_text(encoding="utf-8")
+        block = "  /* key:start (generated by heyjet/brand.py) */\n" + "\n".join(
+            "  " + line for line in key_css(px, sel).splitlines()) + "\n  /* key:end */"
+        html = re.sub(r"  /\* key:start.*?/\* key:end \*/", lambda _m: block, html, flags=re.S)
+        path.write_text(html, encoding="utf-8")
 
 
 if __name__ == "__main__":
