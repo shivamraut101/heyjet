@@ -19,8 +19,12 @@ HOME = Path.home()
 SEARCH_ROOTS = [HOME / d for d in ("Desktop", "Documents", "Downloads", "OneDrive")]
 NOTES_DIR = HOME / "Documents" / "heyjet notes"
 SKIP_DIRS = {"node_modules", ".git", "__pycache__", ".venv", "venv", "AppData", "$RECYCLE.BIN"}
-PROGRAMS = {".exe", ".bat", ".cmd", ".com", ".ps1", ".vbs", ".vbe", ".js", ".jse", ".wsf", ".wsh",
-            ".msi", ".msp", ".scr", ".lnk", ".url", ".jar", ".hta", ".cpl", ".reg", ".pif", ".appref-ms"}
+# open_file opens only these (an allowlist: on most PCs opening .py, .chm or .application *runs* it)
+DOCUMENTS = {".pdf", ".doc", ".docx", ".xls", ".xlsx", ".ppt", ".pptx", ".odt", ".ods", ".odp", ".rtf", ".txt",
+             ".md", ".csv", ".tsv", ".json", ".xml", ".yaml", ".yml", ".log", ".png", ".jpg", ".jpeg", ".gif",
+             ".webp", ".bmp", ".svg", ".heic", ".mp3", ".wav", ".m4a", ".flac", ".ogg", ".mp4", ".mov", ".mkv",
+             ".avi", ".webm", ".epub", ".zip"}
+RESERVED_NAMES = {"CON", "PRN", "AUX", "NUL", *(f"COM{i}" for i in range(10)), *(f"LPT{i}" for i in range(10))}
 TEXT = {".txt", ".md", ".csv", ".tsv", ".json", ".log", ".py", ".js", ".ts", ".html", ".css",
         ".xml", ".yaml", ".yml", ".ini", ".toml", ".sql", ".java", ".c", ".cpp", ".cs", ".go", ".rs"}
 READ_LIMIT = 50_000      # characters of a file sent to Claude
@@ -74,6 +78,8 @@ def describe(a: dict) -> str:
     if t == "open_file":
         return f"Open {Path(a['path']).name}"
     if t == "read_file":
+        if a.get("path"):
+            return f"Send “{Path(a['path']).name}” to Claude"
         return f"Find “{a['query']}” and send it to Claude"
     return f"Save a note called “{a['title']}”"
 
@@ -119,6 +125,8 @@ def pick_app(apps: list[tuple[str, str]], name: str) -> tuple[str, str] | None:
 def find_files(query: str, roots=None) -> list[str]:
     """Files whose name contains every word of the query, newest first."""
     words = [w for w in re.split(r"\W+", query.lower()) if w]
+    if not words:  # "." or "  " would otherwise match every file
+        return []
     found, end = [], time.monotonic() + SEARCH_BUDGET
     for root in roots or SEARCH_ROOTS:
         for dirpath, dirs, files in os.walk(root):
@@ -154,7 +162,22 @@ def _hide_secrets(text: str) -> str:
 
 def _safe_name(title: str) -> str:
     name = re.sub(r'[<>:"/\\|?*\x00-\x1f]', " ", title)
-    return re.sub(r"\s+", " ", name).strip(" .")[:80] or "Note"
+    name = re.sub(r"\s+", " ", name).strip(" .")[:80].strip(" .") or "Note"
+    if name.split(".")[0].upper() in RESERVED_NAMES:  # CON, NUL, COM1...: Windows devices, not files
+        name = f"Note {name}"
+    return name
+
+
+def prepare(a: dict, *, roots=None) -> dict | None:
+    """Settle what an action will touch *before* you're asked, so you approve exactly that.
+    read_file picks its file now; None means there's nothing to ask about."""
+    if a["type"] != "read_file":
+        return a
+    for path in find_files(a["query"], roots):
+        text = read_text(path)
+        if text and text.strip():
+            return {**a, "path": path}
+    return None
 
 
 # --- doing it ---------------------------------------------------------------------------
@@ -178,14 +201,15 @@ def run(a: dict, *, launch=os.startfile, roots=None, notes_dir=None) -> dict:
         return {"say": f"I found {len(files)} file{'s' if len(files) > 1 else ''}.", "files": files}
     if t == "open_file":
         p = Path(a["path"])
-        if p.suffix.lower() in PROGRAMS:
-            return {"say": "I won't open programs or scripts, only documents."}
+        if p.suffix.lower() not in DOCUMENTS:
+            return {"say": "I only open documents, pictures, music and videos, never programs or scripts."}
         if not p.is_file():
             return {"say": "That file isn't there any more."}
         launch(str(p))
         return {"say": f"Opening {p.name}."}
     if t == "read_file":
-        for path in find_files(a["query"], roots):
+        candidates = [a["path"]] if a.get("path") else find_files(a["query"], roots)
+        for path in candidates:
             text = read_text(path)
             if text and text.strip():
                 return {"say": "", "document": (Path(path).name, _hide_secrets(text[:READ_LIMIT]))}

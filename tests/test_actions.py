@@ -73,7 +73,7 @@ def test_open_file_refuses_programs(tmp_path):
     exe.write_bytes(b"MZ")
     opened = []
     r = actions.run({"type": "open_file", "path": str(exe)}, launch=opened.append)
-    assert opened == [] and "won't open" in r["say"]
+    assert opened == [] and "never programs" in r["say"]
 
 
 def test_read_file_returns_the_text_with_secrets_hidden(tmp_path):

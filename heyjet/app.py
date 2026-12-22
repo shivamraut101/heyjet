@@ -33,6 +33,7 @@ class Shot:
 class App:
     SHOT_WAIT = 5.0  # s to wait for a screenshot still being taken when the key is released
     CONFIRM_SECONDS = 20  # a proposed action waits this long for the ask key to be tapped again
+    SELECTION_LIMIT = 20_000  # characters of selected text that may be sent to Claude
 
     def __init__(self, *, ui, settings, recorder, transcriber, brain, voice, border, screen,
                  redact=privacy.redact, paste, read_selection, log=True, background=True):
@@ -248,6 +249,7 @@ class App:
             return None
         if not text:
             return None
+        text = text[: self.SELECTION_LIMIT]
         if any(privacy.find_secrets(line) for line in text.splitlines()):
             self.ui.state("notice", text="Your selection looks like a password or card — not shared")
             return None
@@ -378,6 +380,12 @@ class App:
             return
         say, action = actions.parse_reply(answer)
         say = say or answer
+        if action:
+            prepared = actions.prepare(action)  # e.g. read_file picks its file now, so you approve that file
+            if prepared is None:
+                action, say = None, f"I couldn't find a file named “{action.get('query', '')}”."
+            else:
+                action = prepared
         self._asks.append((question, say, now))
         if action:
             self.pending = {"action": action, "question": question, "app": app_name, "at": now}
