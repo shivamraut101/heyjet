@@ -1,1 +1,520 @@
-<!DOCTYPE html><html><body>main</body></html>
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>heyjet</title>
+<style>
+  :root {
+    --sky: #eef1f4;
+    --surface: #ffffff;
+    --ink: #18202f;
+    --muted: #667085;
+    --faint: #98a2b3;
+    --line: #dde2e9;
+    --cap-edge: #cfd6df;
+    --jet: #3346ff;
+    --jet-wash: #eceeff;
+    --seeing: #ff3b30;
+    --warn: #b54708;
+    --radius: 8px;
+    font-family: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+    font-size: 14px; line-height: 1.5; color: var(--ink);
+    font-variant-numeric: tabular-nums;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: var(--sky); }
+  body { display: grid; grid-template-columns: 208px 1fr; overflow: hidden; }
+  h1, h2, h3 { font-family: "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif; margin: 0; font-weight: 600; }
+  button, input, select, textarea { font: inherit; color: inherit; }
+  :focus-visible { outline: 2px solid var(--jet); outline-offset: 2px; }
+  [hidden] { display: none !important; }
+  ::-webkit-scrollbar { width: 10px; }
+  ::-webkit-scrollbar-thumb { background: #cfd6df; border-radius: 5px; border: 3px solid var(--surface); }
+  ::-webkit-scrollbar-track { background: transparent; }
+
+  /* rail */
+  nav { display: flex; flex-direction: column; padding: 20px 12px 16px; gap: 2px; }
+  .mark { display: flex; align-items: center; gap: 9px; padding: 4px 10px 22px; font-family: "Segoe UI Variable Display", "Segoe UI", sans-serif; font-size: 19px; font-weight: 600; letter-spacing: -0.01em; }
+  .mark svg { flex: none; }
+  nav a { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-radius: 6px; color: var(--ink); text-decoration: none; cursor: pointer; }
+  nav a:hover { background: rgba(24, 32, 47, 0.05); }
+  nav a[aria-current="page"] { background: var(--surface); box-shadow: 0 0 0 1px var(--line); font-weight: 600; }
+  nav a svg { color: var(--muted); }
+  nav a[aria-current="page"] svg { color: var(--jet); }
+  .rail-foot { margin-top: auto; padding: 10px; display: grid; gap: 10px; font-size: 12.5px; color: var(--muted); }
+  .status { display: flex; align-items: flex-start; gap: 8px; }
+  .status i { width: 8px; height: 8px; border-radius: 50%; background: var(--faint); margin-top: 6px; flex: none; }
+  .status.ready i { background: var(--jet); }
+  .status.error i { background: var(--warn); }
+  .status.starting i { animation: blink 1.2s ease-in-out infinite; }
+  @keyframes blink { 50% { opacity: .3; } }
+
+  /* content */
+  main { background: var(--surface); border-left: 1px solid var(--line); overflow-y: auto; }
+  section.page { max-width: 820px; padding: 36px 44px 60px; }
+  .page h1 { font-size: 30px; letter-spacing: -0.015em; line-height: 1.2; }
+  .lede { color: var(--muted); margin: 6px 0 0; max-width: 60ch; }
+  h2 { font-size: 17px; margin: 36px 0 4px; }
+  h2 + .sub { color: var(--muted); margin: 0 0 12px; font-size: 13px; }
+
+  /* keycaps */
+  .keys { display: grid; grid-template-columns: repeat(4, 1fr); gap: 16px; margin: 28px 0 8px; }
+  .key { display: grid; gap: 10px; align-content: start; }
+  .cap {
+    position: relative; width: 72px; height: 60px; border-radius: 10px;
+    background: var(--surface); border: 1px solid var(--cap-edge);
+    box-shadow: 0 3px 0 var(--cap-edge);
+    display: grid; place-items: center; cursor: pointer;
+    font-family: "Segoe UI Variable Display", "Segoe UI", sans-serif; font-size: 18px; font-weight: 600;
+    transition: transform 80ms ease, box-shadow 80ms ease;
+  }
+  .cap.wide { width: auto; min-width: 72px; padding: 0 14px; font-size: 15px; }
+  .cap:active { transform: translateY(2px); box-shadow: 0 1px 0 var(--cap-edge); }
+  .cap.listening { border-color: var(--jet); box-shadow: 0 3px 0 var(--jet); color: var(--jet); font-size: 12px; font-weight: 500; }
+  .cap .eye { position: absolute; top: 6px; right: 7px; width: 7px; height: 7px; border-radius: 50%; background: var(--seeing); }
+  .key b { display: block; font-weight: 600; }
+  .key p { margin: 2px 0 0; color: var(--muted); font-size: 13px; line-height: 1.45; }
+
+  .summary { margin: 30px 0 0; padding: 14px 0; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); color: var(--muted); }
+  .summary strong { color: var(--ink); font-weight: 600; }
+
+  /* history */
+  .tools { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 36px; }
+  .tools h2 { margin: 0; }
+  input[type="search"], input[type="text"], select, textarea {
+    border: 1px solid var(--line); border-radius: 6px; background: var(--surface); padding: 6px 10px; min-height: 32px;
+  }
+  input[type="search"] { width: 240px; }
+  ul.history { list-style: none; margin: 10px 0 0; padding: 0; }
+  ul.history li { display: grid; grid-template-columns: 64px 1fr auto; gap: 14px; padding: 12px 0; border-bottom: 1px solid var(--line); }
+  ul.history time { color: var(--faint); font-size: 12.5px; padding-top: 1px; }
+  .entry-text { white-space: pre-wrap; overflow-wrap: anywhere; }
+  .entry-q { color: var(--muted); font-size: 13px; }
+  .meta { color: var(--faint); font-size: 12.5px; margin-top: 3px; display: flex; gap: 12px; flex-wrap: wrap; }
+  .meta .saw { color: var(--seeing); }
+  .copy { opacity: 0; align-self: start; border: 1px solid var(--line); background: var(--surface); border-radius: 6px; padding: 3px 10px; font-size: 12.5px; cursor: pointer; }
+  li:hover .copy, .copy:focus-visible { opacity: 1; }
+  .copy.copied { color: var(--jet); border-color: var(--jet); opacity: 1; }
+  .empty { color: var(--muted); padding: 28px 0; }
+  .empty kbd { font: inherit; font-weight: 600; color: var(--ink); border: 1px solid var(--cap-edge); border-bottom-width: 2px; border-radius: 5px; padding: 0 6px; }
+
+  /* settings rows */
+  .rows { border-top: 1px solid var(--line); }
+  .row { display: grid; grid-template-columns: 1fr minmax(220px, 300px); gap: 24px; align-items: center; padding: 14px 0; border-bottom: 1px solid var(--line); }
+  .row > div:first-child b { font-weight: 600; display: block; }
+  .row > div:first-child span { color: var(--muted); font-size: 13px; }
+  .row .ctl { display: flex; justify-content: flex-end; align-items: center; gap: 10px; }
+  .row select, .row input[type="text"] { width: 100%; }
+  .row.stack { grid-template-columns: 1fr; }
+  .seg { display: inline-flex; border: 1px solid var(--line); border-radius: 7px; padding: 2px; background: var(--sky); }
+  .seg button { border: 0; background: transparent; padding: 4px 12px; border-radius: 5px; cursor: pointer; white-space: nowrap; }
+  .seg button[aria-pressed="true"] { background: var(--surface); box-shadow: 0 0 0 1px var(--line); font-weight: 600; }
+  .switch { position: relative; width: 40px; height: 22px; border-radius: 11px; border: 0; background: var(--cap-edge); cursor: pointer; flex: none; transition: background 120ms; }
+  .switch::after { content: ""; position: absolute; top: 3px; left: 3px; width: 16px; height: 16px; border-radius: 50%; background: #fff; transition: transform 120ms; }
+  .switch[aria-checked="true"] { background: var(--jet); }
+  .switch[aria-checked="true"]::after { transform: translateX(18px); }
+  .btn { border: 1px solid var(--line); background: var(--surface); border-radius: 6px; padding: 5px 14px; cursor: pointer; white-space: nowrap; }
+  .btn:hover { border-color: var(--cap-edge); background: var(--sky); }
+  .btn.primary { background: var(--ink); color: #fff; border-color: var(--ink); }
+  .btn.danger { color: #b42318; }
+  .meter { width: 100%; height: 6px; border-radius: 3px; background: var(--sky); overflow: hidden; margin-top: 8px; }
+  .meter i { display: block; height: 100%; width: 0; background: var(--jet); transition: width 60ms linear; }
+  input[type="range"] { width: 100%; accent-color: var(--jet); }
+  textarea { width: 100%; min-height: 64px; resize: vertical; }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+  .chip { display: inline-flex; align-items: center; gap: 6px; padding: 2px 4px 2px 10px; border: 1px solid var(--line); border-radius: 999px; font-size: 13px; background: var(--surface); }
+  .chip button { border: 0; background: none; cursor: pointer; color: var(--faint); width: 20px; height: 20px; border-radius: 50%; line-height: 1; }
+  .chip button:hover { background: var(--sky); color: var(--ink); }
+  .add { display: flex; gap: 8px; margin-top: 10px; }
+  .add input { flex: 1; }
+  .saved { color: var(--jet); font-size: 13px; opacity: 0; transition: opacity 200ms; }
+  .saved.on { opacity: 1; }
+  .head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+
+  /* privacy */
+  .frame-demo { display: grid; grid-template-columns: 140px 1fr; gap: 24px; align-items: center; margin: 26px 0 6px; }
+  .frame-demo .win { height: 92px; border-radius: 6px; background: var(--sky); border: 3px solid var(--seeing); position: relative; }
+  .frame-demo .win::before { content: ""; position: absolute; inset: 10px 12px auto; height: 8px; border-radius: 4px; background: var(--line); box-shadow: 0 16px 0 var(--line), 0 32px 0 #c4cad3; width: 70%; }
+  .frame-demo .win::after { content: ""; position: absolute; left: 12px; top: 58px; width: 46%; height: 10px; border-radius: 2px; background: var(--ink); }
+  .promises { margin: 18px 0 0; padding: 0; list-style: none; border-top: 1px solid var(--line); }
+  .promises li { padding: 12px 0; border-bottom: 1px solid var(--line); display: grid; grid-template-columns: 200px 1fr; gap: 20px; }
+  .promises b { font-weight: 600; }
+  .promises span { color: var(--muted); }
+  table { width: 100%; border-collapse: collapse; margin-top: 10px; font-size: 13.5px; }
+  th { text-align: left; font-weight: 600; color: var(--muted); font-size: 12.5px; padding: 8px 12px 8px 0; border-bottom: 1px solid var(--line); }
+  td { padding: 10px 12px 10px 0; border-bottom: 1px solid var(--line); vertical-align: top; }
+  td.when { color: var(--faint); white-space: nowrap; width: 120px; }
+  .blocked { color: var(--ink); }
+  .blocked::before { content: ""; display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--ink); margin-right: 7px; vertical-align: 1px; }
+  .shared::before { content: ""; display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--seeing); margin-right: 7px; vertical-align: 1px; }
+  .warn { color: var(--warn); }
+
+  @media (max-width: 860px) {
+    .keys { grid-template-columns: repeat(2, 1fr); }
+    section.page { padding: 28px 24px 48px; }
+    .row { grid-template-columns: 1fr; gap: 8px; }
+    .row .ctl { justify-content: flex-start; }
+    .promises li { grid-template-columns: 1fr; gap: 2px; }
+  }
+  @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
+</style>
+</head>
+<body>
+<nav aria-label="heyjet">
+  <div class="mark">
+    <svg width="22" height="22" viewBox="0 0 64 64" aria-hidden="true"><circle cx="32" cy="32" r="30" fill="#18202f"/><path d="M32 13l17 34-17-8-17 8z" fill="#a3adff"/></svg>
+    heyjet
+  </div>
+  <a data-page="home" aria-current="page">
+    <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><rect x="1.5" y="4" width="13" height="8.5" rx="2" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M4.5 7h1M7.5 7h1M10.5 7h1M5 10h6" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>
+    Home</a>
+  <a data-page="settings">
+    <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M2 4.5h7M12 4.5h2M2 11.5h2M7 11.5h7" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/><circle cx="10.5" cy="4.5" r="1.6" fill="none" stroke="currentColor" stroke-width="1.4"/><circle cx="5.5" cy="11.5" r="1.6" fill="none" stroke="currentColor" stroke-width="1.4"/></svg>
+    Settings</a>
+  <a data-page="privacy">
+    <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M1.5 8S4 3.5 8 3.5 14.5 8 14.5 8 12 12.5 8 12.5 1.5 8 1.5 8Z" fill="none" stroke="currentColor" stroke-width="1.4"/><circle cx="8" cy="8" r="2" fill="currentColor"/></svg>
+    Privacy</a>
+  <div class="rail-foot">
+    <div class="status starting" id="status"><i></i><span id="status-text">Starting…</span></div>
+    <label class="status" style="align-items:center; cursor:pointer">
+      <button class="switch" id="pause" role="switch" aria-checked="false" aria-label="Pause keys"></button>
+      <span>Pause keys</span>
+    </label>
+  </div>
+</nav>
+
+<main>
+  <!-- HOME -->
+  <section class="page" id="home">
+    <h1>Hold a key and talk.</h1>
+    <p class="lede">heyjet types what you say into whatever app you're in, can look at your screen when you ask it to, and answers out loud. Click a key to change it.</p>
+    <div class="keys" id="keys"></div>
+    <p class="summary" id="summary"></p>
+
+    <div class="tools">
+      <h2>History</h2>
+      <input type="search" id="search" placeholder="Search what you've said" aria-label="Search history">
+    </div>
+    <ul class="history" id="history"></ul>
+  </section>
+
+  <!-- SETTINGS -->
+  <section class="page" id="settings" hidden>
+    <div class="head"><h1>Settings</h1><span class="saved" id="saved" role="status">Saved</span></div>
+    <p class="lede">Changes apply right away.</p>
+
+    <h2>Keys</h2>
+    <p class="sub">Hold to talk; release to finish. The key never reaches the app you're typing in.</p>
+    <div class="rows" id="key-rows"></div>
+
+    <h2>Microphone</h2>
+    <p class="sub">Speak to check the level.</p>
+    <div class="rows">
+      <div class="row"><div><b>Input</b><span>Windows default follows your sound settings.</span></div>
+        <div class="ctl" style="display:block"><select id="mic" aria-label="Microphone"></select><div class="meter" aria-hidden="true"><i id="meter"></i></div><span class="warn" id="mic-error" hidden></span></div></div>
+    </div>
+
+    <h2>Speech recognition</h2>
+    <div class="rows">
+      <div class="row"><div><b>Model</b><span>Fast takes about a second. Accurate is better with Hindi and accents but about three times slower.</span></div>
+        <div class="ctl"><div class="seg" data-setting="whisper_model"><button data-v="base">Fast</button><button data-v="small">Accurate</button></div></div></div>
+      <div class="row"><div><b>Language</b><span>Auto detects English, Hindi and Hinglish.</span></div>
+        <div class="ctl"><div class="seg" data-setting="language"><button data-v="auto">Auto</button><button data-v="en">English</button><button data-v="hi">Hindi</button></div></div></div>
+      <div class="row stack"><div><b>Words to get right</b><span>Names, products and jargon, separated by commas.</span></div>
+        <textarea id="vocabulary" aria-label="Words to get right" placeholder="Priya, Kubernetes, heyjet"></textarea></div>
+    </div>
+
+    <h2>Writing</h2>
+    <div class="rows">
+      <div class="row"><div><b>Hindi and Hinglish</b><span>How spoken Hindi is written when it's typed for you.</span></div>
+        <div class="ctl"><div class="seg" data-setting="hindi_script"><button data-v="roman">Roman</button><button data-v="devanagari">देवनागरी</button></div></div></div>
+    </div>
+
+    <h2>Voice</h2>
+    <div class="rows">
+      <div class="row"><div><b>English voice</b></div><div class="ctl"><select data-setting="voice_en" aria-label="English voice">
+        <option value="af_heart">Heart</option><option value="af_bella">Bella</option><option value="af_nicole">Nicole</option>
+        <option value="am_michael">Michael</option><option value="am_fenrir">Fenrir</option><option value="bf_emma">Emma (British)</option>
+        <option value="bm_george">George (British)</option></select></div></div>
+      <div class="row"><div><b>Hindi voice</b></div><div class="ctl"><select data-setting="voice_hi" aria-label="Hindi voice">
+        <option value="hf_alpha">Alpha</option><option value="hf_beta">Beta</option><option value="hm_omega">Omega</option><option value="hm_psi">Psi</option></select></div></div>
+      <div class="row"><div><b>Speed</b><span id="speed-label"></span></div><div class="ctl"><input type="range" min="0.8" max="1.4" step="0.05" data-setting="speech_speed" aria-label="Speech speed"></div></div>
+      <div class="row"><div><b>Try it</b><span>Plays a short sentence with the voices above.</span></div><div class="ctl"><button class="btn" id="test-en">English</button><button class="btn" id="test-hi">हिंदी</button></div></div>
+    </div>
+
+    <h2>Screen</h2>
+    <p class="sub">Only used by the screen and ask keys, and only while you hold them. See Privacy for everything that's filtered.</p>
+    <div class="rows">
+      <div class="row"><div><b>What heyjet can see</b><span>The whole desktop blacks out any window on the list below.</span></div>
+        <div class="ctl"><div class="seg" data-setting="capture_scope"><button data-v="window">Active window</button><button data-v="desktop">Whole desktop</button></div></div></div>
+      <div class="row stack"><div><b>Never look at</b><span>Windows whose title or app name contains any of these words are never captured.</span></div>
+        <div><div class="chips" id="deny"></div>
+        <form class="add" id="deny-add"><input type="text" id="deny-input" placeholder="Add a word, like salary or Tally" aria-label="Add a word"><button class="btn">Add</button></form></div></div>
+    </div>
+
+    <h2>General</h2>
+    <div class="rows">
+      <div class="row"><div><b>Keep history</b><span>Saved only on this PC.</span></div><div class="ctl"><button class="switch" role="switch" data-setting="history" aria-label="Keep history"></button></div></div>
+      <div class="row"><div><b>Start with Windows</b></div><div class="ctl"><button class="switch" role="switch" data-setting="start_with_windows" aria-label="Start with Windows"></button></div></div>
+      <div class="row"><div><b>Your data</b><span>Settings, history and models live in one folder.</span></div>
+        <div class="ctl"><button class="btn" id="open-folder">Open folder</button><button class="btn danger" id="clear-history">Clear history</button></div></div>
+    </div>
+  </section>
+
+  <!-- PRIVACY -->
+  <section class="page" id="privacy" hidden>
+    <h1>What heyjet sees</h1>
+    <div class="frame-demo">
+      <div class="win" aria-hidden="true"></div>
+      <p class="lede" style="margin:0">A red border means heyjet is looking. It surrounds exactly what is being captured, appears the moment you press a screen key, and disappears when Claude has answered. Nothing is captured without it.</p>
+    </div>
+    <ul class="promises">
+      <li><b>Only when you hold a key</b><span>The dictate key never looks. The screen and ask keys capture once, when you press them.</span></li>
+      <li><b>Private windows are skipped</b><span>Password managers, private browsing, sign-in prompts, banking and payment apps, plus anything you add in Settings.</span></li>
+      <li><b>Secrets are blacked out</b><span>Windows' built-in text recognition finds card numbers, OTPs, PAN and Aadhaar numbers, API keys and lines labelled password or token, and covers them before anything leaves your PC. It reads English script only.</span></li>
+      <li><b>Nothing is saved</b><span>Screenshots stay in memory and are sent once to Claude. This page keeps only a note of when and where.</span></li>
+    </ul>
+    <h2>Every time heyjet looked</h2>
+    <table><thead><tr><th>When</th><th>Where</th><th>What happened</th></tr></thead><tbody id="plog"></tbody></table>
+    <p class="empty" id="plog-empty" hidden>heyjet hasn't looked at your screen yet.</p>
+  </section>
+</main>
+
+<script>
+const $ = (s, el = document) => el.querySelector(s);
+const $$ = (s, el = document) => [...el.querySelectorAll(s)];
+let S = null, api = null, page = "home", history = [];
+
+const KEYS = {
+  dictate: { name: "Dictate", what: "Hold, speak, release. Clean text lands where your cursor is." },
+  dictate_screen: { name: "Dictate with screen", what: "Same, but Claude reads the window you're in to get names and replies right.", eye: true },
+  ask: { name: "Ask", what: "Ask about what's on screen and hear the answer.", eye: true },
+  read: { name: "Read aloud", what: "Select text and tap. Tap again or press Esc to stop." },
+};
+const BROWSERS = ["google chrome", "microsoft edge", "mozilla firefox", "brave", "opera", "arc"];
+function appName(app) {
+  // "Inbox - Gmail - Google Chrome (chrome.exe)" -> "Gmail"
+  const parts = (app || "").replace(/\s*\([^)]*\.exe\)$/i, "").replace(/ — /g, " - ").split(" - ").map((p) => p.trim()).filter(Boolean);
+  if (parts.length >= 2 && BROWSERS.includes(parts[parts.length - 1].toLowerCase())) return parts[parts.length - 2];
+  return parts[parts.length - 1] || "";
+}
+const pretty = (k) => k.split("+").map((p) => p.length <= 3 ? p.toUpperCase() : p[0].toUpperCase() + p.slice(1)).join(" + ");
+
+function show(name) {
+  page = name;
+  $$("nav a").forEach((a) => a.dataset.page === name ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current"));
+  $$("section.page").forEach((s) => (s.hidden = s.id !== name));
+  $("main").scrollTop = 0;
+  api.mic_test(name === "settings");
+  if (name === "privacy") loadPrivacy();
+  if (name === "home") loadHistory();
+}
+
+/* ---------- keys ---------- */
+let capturing = null;
+function capButton(mode) {
+  const b = document.createElement("button");
+  b.className = "cap"; b.type = "button";
+  const label = pretty(S.keys[mode]);
+  b.textContent = label;
+  if (label.length > 3) b.classList.add("wide");
+  b.setAttribute("aria-label", `${KEYS[mode].name}: ${label}. Click to change.`);
+  if (KEYS[mode].eye) { const e = document.createElement("span"); e.className = "eye"; e.title = "Can see your screen"; b.append(e); }
+  b.onclick = () => {
+    capturing = mode;
+    $$(".cap").forEach((c) => c.classList.remove("listening"));
+    $$(`.cap[data-mode="${mode}"]`).forEach((c) => { c.classList.add("listening"); c.textContent = "Press a key"; });
+    api.capture_key(mode);
+  };
+  b.dataset.mode = mode;
+  return b;
+}
+function renderKeys() {
+  const grid = $("#keys"); grid.innerHTML = "";
+  const rows = $("#key-rows"); rows.innerHTML = "";
+  for (const mode of Object.keys(KEYS)) {
+    const k = document.createElement("div"); k.className = "key";
+    const t = document.createElement("div");
+    t.innerHTML = "<b></b><p></p>"; $("b", t).textContent = KEYS[mode].name; $("p", t).textContent = KEYS[mode].what;
+    k.append(capButton(mode), t); grid.append(k);
+    const r = document.createElement("div"); r.className = "row";
+    r.innerHTML = `<div><b></b><span></span></div><div class="ctl"></div>`;
+    $("b", r).textContent = KEYS[mode].name; $("span", r).textContent = KEYS[mode].what;
+    $(".ctl", r).append(capButton(mode)); rows.append(r);
+  }
+}
+
+/* ---------- history ---------- */
+function ago(ts) {
+  const d = new Date(ts * 1000), now = new Date();
+  const same = d.toDateString() === now.toDateString();
+  return same ? d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) : d.toLocaleDateString([], { month: "short", day: "numeric" });
+}
+async function loadHistory() {
+  history = await api.get_history();
+  renderHistory(); renderSummary();
+}
+function renderSummary() {
+  const week = Date.now() / 1000 - 7 * 86400;
+  const words = history.filter((e) => e.ts > week && e.mode !== "ask").reduce((n, e) => n + (e.text || "").split(/\s+/).filter(Boolean).length, 0);
+  const asks = history.filter((e) => e.ts > week && e.mode === "ask").length;
+  const saved = Math.round(words / 40 - words / 150); // typing ~40 wpm vs speaking ~150 wpm
+  const el = $("#summary");
+  if (!words && !asks) { el.hidden = true; return; }
+  el.hidden = false;
+  el.innerHTML = "";
+  const parts = [];
+  if (words) parts.push(`you dictated <strong>${words.toLocaleString()} words</strong>` + (saved > 0 ? `, about <strong>${saved} minute${saved === 1 ? "" : "s"}</strong> of typing saved` : ""));
+  if (asks) parts.push(`asked <strong>${asks} question${asks === 1 ? "" : "s"}</strong>`);
+  el.innerHTML = "This week " + parts.join(" and ") + ".";
+}
+function renderHistory() {
+  const q = $("#search").value.trim().toLowerCase();
+  const list = $("#history"); list.innerHTML = "";
+  const items = history.filter((e) => !q || (e.text + " " + e.raw + " " + e.app).toLowerCase().includes(q));
+  if (!items.length) {
+    const li = document.createElement("li"); li.className = "empty"; li.style.display = "block";
+    if (q) li.textContent = "Nothing matches that search.";
+    else li.innerHTML = `Nothing here yet. Click into any text box, hold <kbd></kbd> and say something.`, $("kbd", li).textContent = pretty(S.keys.dictate);
+    list.append(li); return;
+  }
+  for (const e of items.slice(0, 200)) {
+    const li = document.createElement("li");
+    li.innerHTML = `<time></time><div>${e.mode === "ask" ? '<div class="entry-q"></div>' : ""}<div class="entry-text"></div><div class="meta"></div></div><button class="copy" type="button">Copy</button>`;
+    $("time", li).textContent = ago(e.ts);
+    if (e.mode === "ask") $(".entry-q", li).textContent = "You asked: " + e.raw;
+    $(".entry-text", li).textContent = e.text;
+    const meta = $(".meta", li);
+    const add = (t, cls) => { const s = document.createElement("span"); s.textContent = t; if (cls) s.className = cls; meta.append(s); };
+    if (e.app) add(appName(e.app));
+    if (e.screen) add("Saw your screen", "saw");
+    if (e.mode !== "ask" && e.claude) add("Tidied by Claude");
+    if (e.ms) add((e.ms / 1000).toFixed(1) + " s");
+    $(".copy", li).onclick = async (ev) => {
+      await api.copy(e.text); ev.target.textContent = "Copied"; ev.target.classList.add("copied");
+      setTimeout(() => { ev.target.textContent = "Copy"; ev.target.classList.remove("copied"); }, 1400);
+    };
+    list.append(li);
+  }
+}
+
+/* ---------- settings ---------- */
+let saveTimer = null;
+function save() {
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(async () => {
+    await api.save_settings(S);
+    const el = $("#saved"); el.classList.add("on"); setTimeout(() => el.classList.remove("on"), 1200);
+  }, 250);
+}
+function bindSettings() {
+  $$("[data-setting]").forEach((el) => {
+    const key = el.dataset.setting;
+    if (el.classList.contains("seg")) {
+      const paint = () => $$("button", el).forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.v === S[key])));
+      $$("button", el).forEach((b) => (b.onclick = () => { S[key] = b.dataset.v; paint(); save(); }));
+      paint();
+    } else if (el.classList.contains("switch")) {
+      const paint = () => el.setAttribute("aria-checked", String(!!S[key]));
+      el.onclick = () => { S[key] = !S[key]; paint(); save(); };
+      paint();
+    } else if (el.type === "range") {
+      const label = () => ($("#speed-label").textContent = `${Number(S[key]).toFixed(2)}×`);
+      el.value = S[key]; label();
+      el.oninput = () => { S[key] = Number(el.value); label(); save(); };
+    } else {
+      el.value = S[key];
+      el.onchange = () => { S[key] = el.value; save(); };
+    }
+  });
+  $("#vocabulary").value = (S.vocabulary || []).join(", ");
+  $("#vocabulary").onchange = (e) => { S.vocabulary = e.target.value.split(",").map((s) => s.trim()).filter(Boolean); save(); };
+  renderDeny();
+}
+function renderDeny() {
+  const box = $("#deny"); box.innerHTML = "";
+  S.deny_list.forEach((w, i) => {
+    const c = document.createElement("span"); c.className = "chip";
+    c.innerHTML = `<span></span><button type="button">×</button>`;
+    $("span", c).textContent = w;
+    $("button", c).setAttribute("aria-label", `Remove ${w}`);
+    $("button", c).onclick = () => { S.deny_list.splice(i, 1); renderDeny(); save(); };
+    box.append(c);
+  });
+}
+async function loadMics() {
+  const mics = await api.list_microphones();
+  const sel = $("#mic"); sel.innerHTML = "";
+  const opt = (v, t) => { const o = document.createElement("option"); o.value = v; o.textContent = t; sel.append(o); };
+  opt("", "Windows default");
+  mics.forEach((m) => opt(m, m));
+  if (S.microphone && !mics.includes(S.microphone)) opt(S.microphone, S.microphone + " (not connected)");
+  sel.value = S.microphone || "";
+  sel.onchange = () => { S.microphone = sel.value; save(); setTimeout(() => api.mic_test(true), 400); };
+}
+
+/* ---------- privacy ---------- */
+async function loadPrivacy() {
+  const log = await api.get_privacy();
+  const body = $("#plog"); body.innerHTML = "";
+  $("#plog-empty").hidden = !!log.length;
+  for (const e of log) {
+    const tr = document.createElement("tr");
+    tr.innerHTML = "<td class=when></td><td></td><td></td>";
+    const [when, where, what] = $$("td", tr);
+    when.textContent = new Date(e.ts * 1000).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+    where.textContent = appName(e.app);
+    if (e.denied) { what.className = "blocked"; what.textContent = `Not captured: matched “${e.denied}”`; }
+    else if (!e.sent) { what.className = "blocked"; what.textContent = "Not captured"; }
+    else {
+      what.className = "shared";
+      const bits = [e.scope === "desktop" ? "Shared the desktop" : "Shared this window"];
+      if (e.masked) bits.push(`${e.masked} private window${e.masked === 1 ? "" : "s"} blacked out`);
+      if (e.redactions > 0) bits.push(`${e.redactions} secret${e.redactions === 1 ? "" : "s"} hidden`);
+      what.textContent = bits.join(", ");
+      if (e.redactions === -1) { const w = document.createElement("div"); w.className = "warn"; w.textContent = "Text recognition was unavailable, so nothing was blacked out."; what.append(w); }
+    }
+    body.append(tr);
+  }
+}
+
+/* ---------- events from Python ---------- */
+window.heyjetEvent = (name, data) => {
+  if (name === "status") setStatus(data);
+  if (name === "micLevel") $("#meter").style.width = Math.round(data * 100) + "%";
+  if (name === "micError") { const e = $("#mic-error"); e.hidden = false; e.textContent = "Can't open this microphone: " + data; }
+  if (name === "historyChanged" && page === "home") loadHistory();
+  if (name === "paused") $("#pause").setAttribute("aria-checked", String(data));
+  if (name === "keyCaptured") {
+    if (data.key === "esc") { renderKeys(); return; } // Esc cancels
+    const taken = Object.entries(S.keys).find(([m, k]) => k === data.key && m !== data.mode);
+    if (taken) S.keys[taken[0]] = S.keys[data.mode]; // swap rather than leave two modes on one key
+    S.keys[data.mode] = data.key; capturing = null;
+    renderKeys(); save();
+  }
+};
+function setStatus(st) {
+  const el = $("#status");
+  el.className = "status " + st.stage;
+  $("#status-text").textContent = st.stage === "ready" ? "Ready" : st.detail || "Starting…";
+}
+
+/* ---------- boot ---------- */
+window.addEventListener("pywebviewready", async () => {
+  api = window.pywebview.api;
+  S = await api.get_settings();
+  renderKeys(); bindSettings(); loadMics();
+  setStatus(await api.get_status());
+  $$("nav a").forEach((a) => (a.onclick = () => show(a.dataset.page)));
+  $("#search").oninput = renderHistory;
+  $("#pause").onclick = () => { const on = $("#pause").getAttribute("aria-checked") !== "true"; $("#pause").setAttribute("aria-checked", String(on)); api.set_paused(on); };
+  $("#test-en").onclick = () => api.test_voice("Hi, I'm heyjet. Hold a key, talk, and I'll take it from there.");
+  $("#test-hi").onclick = () => api.test_voice("नमस्ते, मैं हेजेट हूँ। बोलिए, मैं लिख दूँगा।");
+  $("#open-folder").onclick = () => api.open_data_folder();
+  $("#clear-history").onclick = async () => { if (confirm("Delete all history on this PC? This can't be undone.")) { await api.clear_history(); loadHistory(); } };
+  $("#deny-add").onsubmit = (e) => { e.preventDefault(); const v = $("#deny-input").value.trim(); if (v && !S.deny_list.includes(v)) { S.deny_list.push(v); renderDeny(); save(); } $("#deny-input").value = ""; };
+  loadHistory();
+});
+</script>
+</body>
+</html>

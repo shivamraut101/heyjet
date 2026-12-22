@@ -22,6 +22,9 @@ u.FindWindowW.restype = w.HWND
 u.MonitorFromWindow.argtypes = (w.HWND, w.DWORD)
 u.MonitorFromWindow.restype = w.HMONITOR
 u.GetDpiForWindow.argtypes = (w.HWND,)
+u.LoadImageW.argtypes = (w.HINSTANCE, w.LPCWSTR, w.UINT, ctypes.c_int, ctypes.c_int, w.UINT)
+u.LoadImageW.restype = w.HANDLE
+u.SendMessageW.argtypes = (w.HWND, w.UINT, w.WPARAM, w.LPARAM)
 
 
 class MONITORINFO(ctypes.Structure):
@@ -214,6 +217,20 @@ class Ui:
         self._main_shown = True
         self.main.show()
         self.main.restore()
+        self._style_main()
+
+    def _style_main(self) -> None:
+        """Light caption tinted like the rail, and our icon instead of Python's."""
+        hwnd = u.FindWindowW(None, "heyjet")
+        if not hwnd:
+            return
+        for attr, value in ((20, 0), (35, 0x00F4F1EE), (36, 0x002F2018)):  # dark mode off, caption, text
+            v = w.DWORD(value)
+            win32.dwmapi.DwmSetWindowAttribute(hwnd, attr, ctypes.byref(v), 4)
+        icon = u.LoadImageW(None, str(UI_DIR / "heyjet.ico"), 1, 0, 0, 0x10 | 0x40)  # IMAGE_ICON, LOADFROMFILE|DEFAULTSIZE
+        if icon:
+            for which in (0, 1):  # ICON_SMALL, ICON_BIG
+                u.SendMessageW(hwnd, 0x80, which, icon)
 
     def _on_main_closing(self):
         if self.quitting:
