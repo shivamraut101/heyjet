@@ -85,10 +85,15 @@ class App:
             self._busy.release()
             self.ui.state("error", text=f"Microphone unavailable: {e}")
             return
-        self._live = None
-        if self.background and hasattr(self.recorder, "snapshot"):
+        self._live, self._typed = None, []
+        self._typing_live = mode == "dictate" and self._can_type_live()
+        if hasattr(self.recorder, "snapshot"):
             self._live = Live(self.transcriber, self.settings.get("language", "auto"),
-                              self.settings.get("vocabulary") or []).start(self.recorder.snapshot)
+                              self.settings.get("vocabulary") or [],
+                              on_piece=self._type_piece if self._typing_live else None,
+                              on_preview=lambda text: self.ui.state("partial", text=text))
+            if self.background:
+                self._live.start(self.recorder.snapshot)
         target = self.screen.foreground()
         looking = mode in SCREEN_MODES
         self.ui.state("listening", mode=mode, screen=looking, app=target.title)
@@ -100,6 +105,25 @@ class App:
                 self._shot_thread.start()
             else:
                 self._take_shot(target, self._req)
+
+    def _can_type_live(self) -> bool:
+        """"Type as I speak" pastes with Ctrl+V while you hold the key: with Ctrl, Win or Alt held
+        down physically that would become another shortcut (Win+Ctrl+V), so only plain keys."""
+        if not self.settings.get("live_typing"):
+            return False
+        from .hotkeys import parse
+        try:
+            mods, _ = parse(self.settings.get("keys", {}).get("dictate", ""))
+        except ValueError:
+            return False
+        return not (mods & {"ctrl", "win", "alt"})
+
+    def _type_piece(self, text: str) -> None:
+        if self._mode != "dictate":  # switched to screen mode or cancelled: keep it for the end
+            return
+        text = vocab.apply(text, self.settings.get("replacements") or {})
+        self.paste(text + " ")
+        self._typed.append(text)
 
     def on_switch(self, mode: str) -> None:
         """A modifier was added mid-hold (ctrl+win, then shift): same recording, new mode."""
@@ -253,6 +277,9 @@ class App:
             if not raw:
                 self.ui.state("idle")
                 return
+            if self._typed:  # "type as I speak": sentences are already at the cursor; add the rest
+                self._finish_typed(live, raw)
+                return
             raw = vocab.apply(raw, s.get("replacements") or {})
             if mode == "dictate" and self._remember(raw):
                 return
@@ -277,6 +304,20 @@ class App:
             self.border.hide()
             self._shot = None
             self._busy.release()
+
+    def _finish_typed(self, live, raw: str) -> None:
+        reps = self.settings.get("replacements") or {}
+        tail = vocab.apply(" ".join(live.parts[len(self._typed):]), reps)
+        if tail:
+            self.paste(tail)
+        text = vocab.apply(raw, reps)
+        ms = int((time.monotonic() - self._t0) * 1000)
+        self._timing["release_to_paste_ms"] = int((time.monotonic() - getattr(self, "_t_up", self._t0)) * 1000)
+        self.ui.state("done", mode="dictate", text=text, ms=ms)
+        if self.log and self.settings.get("history", True):
+            from . import store
+            store.append_history({"mode": "dictate", "raw": raw, "text": text, "app": self.screen.foreground().app,
+                                  "claude": False, "screen": False, "ms": ms, "typed_live": True, **self._timing})
 
     def _remember(self, raw: str) -> bool:
         """"remember <word>" / "remember <heard>, spelled <letters>": learn it, type nothing."""

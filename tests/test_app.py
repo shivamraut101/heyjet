@@ -546,3 +546,47 @@ def test_cancelled_hold_does_nothing_and_frees_heyjet():
     assert p["ui"].names()[-1] == "idle"
     press(app, "dictate")
     assert pasted == ["hello there"]
+
+
+# --- live words: preview in the pill, and "type as I speak" -----------------------------
+class SnapRecorder(FakeRecorder):
+    def snapshot(self):
+        return self.audio
+
+
+def long_speech():
+    t = np.linspace(0, 2000 * 5, RATE_ * 5)
+    talk = (0.2 * np.sin(t)).astype(np.float32)
+    return np.concatenate([talk, np.zeros(RATE_, np.float32), talk[: RATE_ * 2]])
+
+
+RATE_ = 16000
+
+
+def test_type_as_i_speak_pastes_sentences_during_the_hold_and_only_the_tail_after():
+    s = {**DEFAULTS, "keys": {**DEFAULTS["keys"], "dictate": "f9"}, "live_typing": True}
+    audio = long_speech()
+    app, p, pasted = make(settings=s, recorder=SnapRecorder(audio), transcriber=FakeTranscriber("um so this is long enough to need claude"))
+    app.on_down("dictate")
+    app._live.step(audio[: int(RATE_ * 5.8)], now=10.0)    # first sentence finished while still holding
+    assert pasted == ["um so this is long enough to need claude "]
+    app.on_up("dictate")
+    assert pasted[-1] == "um so this is long enough to need claude"  # the tail, at the cursor
+    assert p["brain"].calls == []                                    # typed live: no clean-up
+
+
+def test_type_as_i_speak_is_off_for_keys_that_hold_ctrl_or_win():
+    s = {**DEFAULTS, "live_typing": True}  # default keys: ctrl+win
+    audio = long_speech()
+    app, p, pasted = make(settings=s, recorder=SnapRecorder(audio))
+    app.on_down("dictate")
+    app._live.step(audio[: int(RATE_ * 5.8)], now=10.0)
+    assert pasted == []                    # pasting now would be Win+Ctrl+V
+
+
+def test_the_pill_shows_your_words_while_you_talk():
+    audio = long_speech()
+    app, p, _ = make(recorder=SnapRecorder(audio))
+    app.on_down("dictate")
+    app._live.step(audio[: int(RATE_ * 2.0)], now=1.0)
+    assert any(n == "partial" and d["text"] == "hello there" for n, d in p["ui"].events)

@@ -1,6 +1,7 @@
 """Speech-to-text with faster-whisper, running locally on the CPU."""
 import os
 import threading
+import time
 
 import numpy as np
 
@@ -81,9 +82,16 @@ class Live:
     PAUSE_S = 0.5    # a cut needs this much quiet, so words are never split
     FRAME_S = 0.05
     POLL_S = 0.3
+    PREVIEW_S = 1.0      # at most one preview of the words in progress per second
+    PREVIEW_MIN_S = 1.0  # ...once there's at least this much new speech
+    PREVIEW_MAX_S = 10.0  # a preview only re-reads the latest stretch
 
-    def __init__(self, transcriber, language: str = "auto", vocabulary=()):
+    def __init__(self, transcriber, language: str = "auto", vocabulary=(), *, on_piece=None, on_preview=None):
+        """on_piece(text): a sentence is final. on_preview(text): everything said so far, the
+        latest words still a guess (for showing, never for typing)."""
         self.tr, self.language, self.vocabulary = transcriber, language, list(vocabulary)
+        self.on_piece, self.on_preview = on_piece, on_preview
+        self._last_preview = float("-inf")
         self.done = 0            # samples already transcribed
         self.parts: list[str] = []
         self.lang = ""           # found by the first piece, kept for the rest
@@ -117,21 +125,35 @@ class Live:
                     best = cut
         return None if best is None else self.done + best
 
-    def _take(self, piece: np.ndarray) -> None:
+    def _take(self, piece: np.ndarray) -> str:
         text, lang = self.tr.transcribe(piece, self.lang or self.language, self.vocabulary)
         if text:
             self.parts.append(text)
         if lang and not self.lang:
             self.lang = lang
+        return text
 
-    def step(self, audio: np.ndarray) -> None:
+    def step(self, audio: np.ndarray, now: float | None = None) -> None:
+        now = time.monotonic() if now is None else now
         with self._lock:
             if self._stop.is_set():
                 return
             cut = self._cut(audio)
             if cut is not None:
-                self._take(audio[self.done:cut])
+                text = self._take(audio[self.done:cut])
                 self.done = cut
+                self._last_preview = now
+                if text and self.on_piece:
+                    self.on_piece(text)
+                if self.on_preview:
+                    self.on_preview(" ".join(self.parts))
+            elif (self.on_preview and now - self._last_preview >= self.PREVIEW_S
+                  and len(audio) - self.done >= self.PREVIEW_MIN_S * RATE):
+                self._last_preview = now
+                guess, _ = self.tr.transcribe(audio[self.done:][-int(self.PREVIEW_MAX_S * RATE):],
+                                              self.lang or self.language, self.vocabulary)
+                if guess:
+                    self.on_preview(" ".join(self.parts + [guess]))
 
     def finish(self, audio: np.ndarray) -> tuple[str, str]:
         self._stop.set()

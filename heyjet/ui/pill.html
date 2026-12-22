@@ -67,6 +67,7 @@
 
   .label { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 300px; }
   .label .where { color: var(--dim); }
+  .label.live { color: #dfe3ff; }
   .time { color: var(--dim); margin-left: auto; padding-left: 4px; }
 
 
@@ -203,6 +204,15 @@
 
   window.heyjet = {
     state(name, d = {}) {
+      if (name === "partial") {  // your words so far, while you're still talking (the newest at the end)
+        if (current === "listening") {
+          const t = d.text || "";
+          const end = t.slice(-46);
+          label.textContent = t.length > 46 ? "…" + end.slice(end.indexOf(" ") + 1) : t;
+          label.classList.add("live");
+        }
+        return;
+      }
       const fresh = current === "idle";
       if (name !== "level" && name !== "listening" && !(name === "notice" && raf)) stopFollowing();
       current = name;
@@ -213,6 +223,7 @@
           const seeing = !!d.screen;
           setClass("listening", seeing ? ["seeing"] : []);
           // the key's light says "listening" (it moves) and "seeing" (it's red); words only name what is seen
+          label.classList.remove("live");
           label.textContent = seeing && d.app ? d.app.split(" - ").slice(-1)[0] : "";
           label.setAttribute("aria-label", seeing ? `Listening, seeing ${label.textContent}` : "Listening");
           show(fresh); startFollowing(); break;

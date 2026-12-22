@@ -81,3 +81,18 @@ def test_a_short_dictation_is_one_transcription():
     tr = RecordingTranscriber()
     text, _ = Live(tr, "en", []).finish(_tone(3))
     assert text == "part1" and tr.calls == [(3.0, "en")]
+
+
+def test_finished_sentences_and_previews_are_reported_while_talking():
+    tr = RecordingTranscriber()
+    pieces, previews = [], []
+    live = Live(tr, "auto", [], on_piece=pieces.append, on_preview=previews.append)
+    audio = np.concatenate([_tone(5), _quiet(1), _tone(3)])
+    live.step(audio[: int(RATE * 2.0)], now=0.0)     # 2 s in, no pause yet: a preview of the words so far
+    assert previews == ["part1"] and pieces == []
+    live.step(audio[: int(RATE * 2.5)], now=0.5)     # too soon for another preview
+    assert len(previews) == 1
+    live.step(audio[: int(RATE * 5.8)], now=3.0)     # a pause: the first sentence is final
+    assert pieces == ["part2"]
+    text, _ = live.finish(audio)
+    assert text == "part2 part3"                     # previews never become part of the text

@@ -101,6 +101,7 @@ OCR redaction reads English script only; Hindi text on screen is not scanned for
 
 - **Microphone.** heyjet follows the Windows default input unless you pick one. If that's a virtual device (Camo, OBS, Voicemeeter) and its app is closed, heyjet tells you it's getting silence.
 - **Model.** heyjet writes down each sentence while you're still talking, so on release only the last bit is left. *Fast* (Whisper `base`) leaves under a second; *Accurate* (`small`) is better for Hindi and accents but leaves 3 to 4 seconds on a 12-thread CPU.
+- **Your words, live.** While you hold the key, the pill shows what you've said so far, updated about once a second, then clean text is pasted when you let go. Turn on **Type as I speak** to have each finished sentence typed at your cursor while you're still talking instead (without Claude's clean-up for those sentences; works with plain keys like F9 or Caps Lock, not Ctrl + Win, because heyjet pastes with Ctrl+V).
 - **Hindi and Hinglish.** Spoken Hindi is written in Roman script (default) or देवनागरी. Spoken answers in Hindi always use Devanagari, because the Hindi voice reads that script.
 - **Words to get right.** Passed to Whisper as hints and to Claude as spellings, next to the fixes heyjet has learned.
 
