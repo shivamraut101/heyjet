@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="docs/brand/mark.svg" width="96" alt="heyjet logo: a plum speech bubble carrying a honey jet">
+  <img src="docs/brand/mark-animated.gif" width="112" alt="heyjet logo: a key being pressed, its light turning on">
 </p>
 
 <h1 align="center">heyjet</h1>
@@ -321,8 +321,8 @@ When you edit a dictation in History, `vocab.learn_from_edit` diffs the old and 
 - **The pill** is a frameless WebView2 window that is never truly hidden (WebView2 stops painting when WinForms hides it), so it's parked off-screen and moved into place with `SWP_NOACTIVATE`: it never takes focus from the app you're typing in. It has no taskbar button, Windows 11 rounded corners, sizes itself to its content, and refuses to close unless heyjet quits.
 - **The main window** (Home, Settings, Privacy) hides to the tray on close and gives focus back to where you were.
 - **The bridge**: the pages call Python as `window.pywebview.api.*`; Python pushes events back with `heyjetEvent(name, data)`.
-- **The tray**: open, start/stop meeting notes, pause keys, quit. A red dot while recording, grey while paused.
-- **The look** (`brand.py`): plum `#2A1E3B`, honey `#FFC24B`, grape `#6B46C1` for controls, lilac mist backgrounds, red `#FF3B30` only for "seeing your screen". Nunito (bundled) for headings and the pill.
+- **The tray**: open, start/stop meeting notes, pause keys, quit. The key's light turns red while recording, and the key goes grey while paused.
+- **The look** (`brand.py`): the mark is **the Held Key**. You summon heyjet by holding a key, so the logo is that key, pressed, with its light on. The light carries state wherever the mark appears: blue when ready, red while a meeting is recorded, grey when paused. Volt blue `#3D5AFE`, white and ink `#0E0F13`; Archivo (bundled) for the wordmark, headings and keycaps, Segoe UI for reading; red `#FF3B30` means seeing your screen or recording.
 
 ## 14. What's stored, and where
 
@@ -401,4 +401,4 @@ Design notes and the decisions made along the way: [`docs/superpowers/specs`](do
 
 ## License
 
-MIT. Nunito is under the SIL Open Font License ([`heyjet/ui/fonts/OFL.txt`](heyjet/ui/fonts/OFL.txt)).
+MIT. Archivo is under the SIL Open Font License ([`heyjet/ui/fonts/OFL.txt`](heyjet/ui/fonts/OFL.txt)).

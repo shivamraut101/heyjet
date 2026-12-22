@@ -273,6 +273,34 @@ def main() -> None:
 
     ui.on_meeting = on_meeting
 
+    # the tray key's light hops while someone is speaking: clockwise for you, anticlockwise for heyjet
+    activity = {"who": None, "seeing": False}
+
+    def on_activity(who, seeing):
+        activity["who"], activity["seeing"] = who, seeing
+
+    def animate_tray():
+        from .brand import ANTICLOCKWISE, CLOCKWISE, tray_frames
+        from .ui import tray_icon_image
+        cache, i = {}, 0
+        while True:
+            who = activity["who"]
+            if tray and who:
+                red = activity["seeing"] or bool(meeting["m"])
+                frames = cache.setdefault((who, red), tray_frames(CLOCKWISE if who == "you" else ANTICLOCKWISE,
+                                                                  recording=red))
+                tray.icon = frames[i % len(frames)]
+                i += 1
+                time.sleep(0.1)
+            else:
+                if i and tray:  # back to the resting key
+                    tray.icon = tray_icon_image(app.paused, recording=bool(meeting["m"]))
+                i = 0
+                time.sleep(0.15)
+
+    ui.on_activity = on_activity
+    threading.Thread(target=animate_tray, daemon=True, name="heyjet-tray-light").start()
+
     def quit_all(*_):
         if meeting["m"]:  # never lose a meeting: write its transcript before quitting
             m, meeting["m"] = meeting["m"], None

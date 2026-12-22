@@ -192,6 +192,7 @@ class Ui:
         self.api = Api(self)
         self.on_settings = self.on_capture_key = self.on_test_voice = None
         self.on_mic_test = self.on_pause = self.on_confirm = self.on_meeting = None
+        self.on_activity = None  # (who is speaking: "you" / "heyjet" / None, seeing the screen?) for the tray
         self.meeting_status = {"on": False}
         self.status = {"stage": "starting", "detail": "Loading speech models…"}
         self._pill_hwnd = 0
@@ -202,11 +203,11 @@ class Ui:
         self.pill = webview.create_window(
             PILL_TITLE, url=str(UI_DIR / "pill.html"), js_api=self.api,
             width=240, height=44, frameless=True, easy_drag=False, shadow=True, focus=False,
-            on_top=True, background_color="#2A1E3B", resizable=False, min_size=(40, 20),
+            on_top=True, background_color="#0E0F13", resizable=False, min_size=(40, 20),
             x=OFFSCREEN, y=OFFSCREEN)  # WebView2 only paints while WinForms thinks it's shown: park it off-screen
         self.main = webview.create_window(
             "heyjet", url=str(UI_DIR / "main.html"), js_api=self.api, width=1000, height=680,
-            min_size=(760, 520), hidden=True, background_color="#F6F1FA")
+            min_size=(760, 520), hidden=True, background_color="#F5F6F8")
         self._prev_foreground = win32.foreground_hwnd()
         self.pill.events.shown += self._give_focus_back
         self.pill.events.loaded += lambda: (self._give_focus_back(), self._pill_ready.set())
@@ -279,6 +280,13 @@ class Ui:
         if name == "level":
             self._levels.set(data.get("value", 0.0))  # never blocks the audio callback
             return
+        if self.on_activity:
+            if name == "listening":
+                self.on_activity("you", bool(data.get("screen")))
+            elif name == "reading" or (name == "speaking" and data.get("on")):
+                self.on_activity("heyjet", False)
+            elif name in ("thinking", "done", "idle", "error") or (name == "speaking" and not data.get("on")):
+                self.on_activity(None, False)
         if name == "listening" and data.get("app"):
             data["app"] = friendly_app(data["app"])
         if not self._pill_ready.wait(5):
@@ -310,7 +318,7 @@ class Ui:
         hwnd = u.FindWindowW(None, "heyjet")
         if not hwnd:
             return
-        for attr, value in ((20, 0), (35, 0x00FAF1F6), (36, 0x003B1E2A)):  # dark mode off, caption mist, plum text
+        for attr, value in ((20, 0), (35, 0x00F8F6F5), (36, 0x00130F0E)):  # dark mode off, caption, ink text
             v = w.DWORD(value)
             win32.dwmapi.DwmSetWindowAttribute(hwnd, attr, ctypes.byref(v), 4)
         icon = u.LoadImageW(None, str(UI_DIR / "heyjet.ico"), 1, 0, 0, 0x10 | 0x40)  # IMAGE_ICON, LOADFROMFILE|DEFAULTSIZE
