@@ -47,6 +47,6 @@ Real Claude refused every injected instruction and pointed each one out. Full re
 
 ## Where it stands
 
-260 tests passing. 30 dictations in a row with no leaks, at about 1.5 s from letting go to text. Meeting notes keep up
+261 tests passing. 30 dictations in a row with no leaks, at about 1.5 s from letting go to text. Meeting notes keep up
 with real speech with half the CPU to spare. Next: measuring accuracy with the owner's own voice, a guard so Claude can
 never add words you didn't say, and a real one-hour call.
