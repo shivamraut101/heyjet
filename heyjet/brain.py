@@ -1,0 +1,190 @@
+"""Claude via `claude -p`, kept warm.
+
+A cold `claude -p` spends ~2.7 s starting up. We keep one *spare* process
+already started and idle on stdin; each request takes the spare, writes one
+message, reads the result and lets the process exit. A new spare starts at
+the same moment, so the next request is warm too and no context carries over
+between requests.
+"""
+import base64
+import json
+import re
+import shutil
+import subprocess
+import threading
+import time
+
+from . import store
+
+SYSTEM = (
+    "You are the text engine inside heyjet, a voice assistant. Every message holds an "
+    "instruction and a transcript of something the user said aloud. Follow the instruction "
+    "exactly. Reply with only the requested text: no preamble, no quotes, no markdown "
+    "fences, no explanation."
+)
+
+DICTATE = """Rewrite this dictated transcript as the text the user meant to type.
+- Remove filler words (um, uh, like, you know) and false starts.
+- Apply self-corrections ("at 5, no wait, 6" -> "at 6"; "scratch that" removes the previous phrase).
+- Fix punctuation, capitalisation and obvious transcription errors. Keep the user's wording, tone and language; do not add content.
+- Format lists or line breaks only if the user clearly dictated them.
+- Hindi or Hinglish speech: write it in {script} script.
+- The user is typing into: {app}. Match that context (email, chat, code editor, document).{screen}
+Transcript:
+<<<
+{text}
+>>>"""
+
+DICTATE_SCREEN = """
+- A screenshot of the window they are typing into is attached. Use it to spell names, terms and identifiers exactly as shown.
+- If the transcript is an instruction to write something (e.g. "reply saying yes, Friday works", "write a polite no"), write that text itself, in the register of what is on screen, ready to send."""
+
+ASK = """The user is asking you a question out loud{about}. Answer it.
+- Your answer will be spoken by a text-to-speech voice: at most 3 short sentences, plain words, no markdown, no lists, no URLs.
+- Answer in the language the question was asked in. If that is Hindi, write the answer in Devanagari script.
+- If the screenshot doesn't contain what is needed, say so in one sentence.
+- Active app: {app}.{context}
+Question:
+<<<
+{text}
+>>>"""
+
+FILLERS = ("um", "umm", "uh", "uhh", "er", "erm", "hmm", "like", "you know", "i mean",
+           "basically", "actually", "no wait", "wait no", "scratch that", "sorry", "i meant")
+_FILLER_RE = re.compile(r"\b(" + "|".join(re.escape(f) for f in FILLERS) + r")\b", re.I)
+_PREAMBLE_RE = re.compile(
+    r"^\s*(here(?:'s| is) (?:the |your )?(?:cleaned[- ]up |cleaned |corrected |rewritten )?(?:text|version|transcript)"
+    r"|cleaned[- ]up text|cleaned text|corrected text|rewritten text)\s*:\s*",
+    re.I,
+)
+
+
+class BrainError(RuntimeError):
+    pass
+
+
+def needs_claude(text: str) -> bool:
+    """True when Whisper's text alone won't do: long, or containing fillers / self-corrections."""
+    return len(text.split()) > 12 or bool(_FILLER_RE.search(text))
+
+
+def clean_reply(s: str) -> str:
+    s = s.strip()
+    fence = re.fullmatch(r"```[\w-]*\n?(.*?)\n?```", s, re.S)
+    if fence:
+        s = fence.group(1).strip()
+    s = _PREAMBLE_RE.sub("", s, count=1).strip()
+    if len(s) >= 2 and s[0] == s[-1] and s[0] in "\"'“”" and s.count(s[0]) == 2:
+        s = s[1:-1].strip()
+    if s.startswith("“") and s.endswith("”") and s.count("“") == 1:
+        s = s[1:-1].strip()
+    return s
+
+
+def build_message(mode: str, text: str, app: str, image_jpeg: bytes | None = None, *,
+                  script: str = "roman", context=()) -> dict:
+    script_name = "Devanagari" if script == "devanagari" else "Roman (Latin letters, Hinglish)"
+    if mode == "ask":
+        ctx = ""
+        if context:
+            ctx = "\n- Earlier in this conversation:\n" + "\n".join(
+                f"  Q: {q}\n  A: {a}" for q, a in context)
+        prompt = ASK.format(about=" about what is on their screen (screenshot attached)" if image_jpeg else "",
+                            app=app or "unknown", context=ctx, text=text)
+    else:
+        prompt = DICTATE.format(script=script_name, app=app or "unknown",
+                                screen=DICTATE_SCREEN if image_jpeg else "", text=text)
+    content = []
+    if image_jpeg:
+        content.append({"type": "image", "source": {
+            "type": "base64", "media_type": "image/jpeg",
+            "data": base64.b64encode(image_jpeg).decode()}})
+    content.append({"type": "text", "text": prompt})
+    return {"type": "user", "message": {"role": "user", "content": content}}
+
+
+class Brain:
+    SPARE_MAX_AGE = 30 * 60  # recycle an idle spare after 30 min
+
+    def __init__(self, model: str = "haiku"):
+        self.model = model
+        self._lock = threading.Lock()
+        self._spare: tuple[subprocess.Popen, float] | None = None
+        self.cwd = store.DATA_DIR / "claude-cwd"  # empty dir: no CLAUDE.md, no project settings
+
+    def _cmd(self) -> list[str]:
+        exe = shutil.which("claude")
+        if not exe:
+            raise BrainError("`claude` CLI not found on PATH")
+        return [exe, "-p", "--input-format", "stream-json", "--output-format", "stream-json",
+                "--verbose", "--model", self.model, "--tools", "", "--strict-mcp-config",
+                "--setting-sources", "", "--system-prompt", SYSTEM]
+
+    def _spawn(self) -> subprocess.Popen:
+        self.cwd.mkdir(parents=True, exist_ok=True)
+        return subprocess.Popen(
+            self._cmd(), cwd=self.cwd, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL, text=True, encoding="utf-8",
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+
+    def _refill(self) -> None:
+        try:
+            p = self._spawn()
+        except Exception:
+            return
+        with self._lock:
+            old, self._spare = self._spare, (p, time.monotonic())
+        if old:
+            old[0].kill()
+
+    def start(self) -> None:
+        threading.Thread(target=self._refill, daemon=True).start()
+
+    def _take(self) -> subprocess.Popen:
+        with self._lock:
+            spare, self._spare = self._spare, None
+        if spare and spare[0].poll() is None and time.monotonic() - spare[1] < self.SPARE_MAX_AGE:
+            return spare[0]
+        if spare:
+            spare[0].kill()
+        return self._spawn()
+
+    def ask(self, mode: str, text: str, app: str, image: bytes | None = None, *,
+            script: str = "roman", context=(), timeout: float = 30) -> str:
+        p = self._take()
+        self.start()  # next request's spare starts warming now
+        result: dict = {}
+
+        def read():
+            try:
+                p.stdin.write(json.dumps(build_message(mode, text, app, image, script=script,
+                                                       context=context)) + "\n")
+                p.stdin.flush()
+                for line in p.stdout:
+                    try:
+                        d = json.loads(line)
+                    except ValueError:
+                        continue
+                    if d.get("type") == "result":
+                        result.update(d)
+                        return
+            except OSError as e:
+                result["error"] = str(e)
+
+        t = threading.Thread(target=read, daemon=True)
+        t.start()
+        t.join(timeout)
+        p.kill()  # one request per process, always
+        if t.is_alive():
+            raise BrainError("Claude took too long")
+        if "error" in result or not result:
+            raise BrainError(result.get("error") or "Claude exited without answering")
+        if result.get("is_error"):
+            raise BrainError(str(result.get("result") or "Claude returned an error")[:200])
+        return clean_reply(result.get("result") or "")
+
+    def close(self) -> None:
+        with self._lock:
+            spare, self._spare = self._spare, None
+        if spare:
+            spare[0].kill()

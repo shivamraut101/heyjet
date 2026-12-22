@@ -1,0 +1,61 @@
+import base64
+
+from heyjet.brain import build_message, clean_reply, needs_claude
+
+
+def test_short_clean_phrase_skips_claude():
+    assert needs_claude("Sounds good, see you at five.") is False
+
+
+def test_fillers_or_corrections_need_claude():
+    assert needs_claude("um meet at 5 no wait 6") is True
+    assert needs_claude("Let's go with the blue one, scratch that, the red one") is True
+
+
+def test_long_text_needs_claude():
+    assert needs_claude(" ".join(["word"] * 13)) is True
+
+
+def test_filler_must_be_whole_word():
+    # "umbrella" contains "um", "likely" contains "like" — neither is a filler
+    assert needs_claude("Bring the umbrella, rain is likely.") is False
+
+
+def test_clean_reply_strips_quotes_and_preambles():
+    assert clean_reply('"Hello."\n') == "Hello."
+    assert clean_reply("Here's the cleaned text: Hi") == "Hi"
+    assert clean_reply("```\nfoo bar\n```") == "foo bar"
+    assert clean_reply("Cleaned text:\nSee you at 6.") == "See you at 6."
+
+
+def test_clean_reply_keeps_inner_quotes():
+    assert clean_reply('He said "yes" twice.') == 'He said "yes" twice.'
+
+
+def test_build_message_with_image():
+    msg = build_message("dictate", "hi there", "Gmail — Chrome", b"\xff\xd8jpeg")
+    assert msg["type"] == "user"
+    blocks = msg["message"]["content"]
+    img = [b for b in blocks if b["type"] == "image"][0]
+    assert img["source"] == {"type": "base64", "media_type": "image/jpeg",
+                             "data": base64.b64encode(b"\xff\xd8jpeg").decode()}
+    text = [b for b in blocks if b["type"] == "text"][0]["text"]
+    assert "Gmail" in text and "hi there" in text
+
+
+def test_build_message_without_image_has_no_image_block():
+    blocks = build_message("dictate", "hi", "Notepad")["message"]["content"]
+    assert [b["type"] for b in blocks] == ["text"]
+
+
+def test_ask_message_includes_recent_context():
+    text = build_message("ask", "and the second one?", "Chrome",
+                         context=[("what are these two links", "One is docs, one is pricing.")]
+                         )["message"]["content"][-1]["text"]
+    assert "what are these two links" in text and "pricing" in text
+
+
+def test_hindi_script_instruction():
+    roman = build_message("dictate", "x", "a", script="roman")["message"]["content"][-1]["text"]
+    deva = build_message("dictate", "x", "a", script="devanagari")["message"]["content"][-1]["text"]
+    assert "Roman" in roman and "Devanagari" in deva
