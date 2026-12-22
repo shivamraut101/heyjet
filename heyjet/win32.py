@@ -156,3 +156,110 @@ def is_cloaked(hwnd: int) -> bool:
     v = w.DWORD()
     dwmapi.DwmGetWindowAttribute(hwnd, DWMWA_CLOAKED, ctypes.byref(v), ctypes.sizeof(v))
     return bool(v.value)
+
+
+# --- clipboard ------------------------------------------------------------------------
+# Every format is saved and restored (text, rich text, images, file lists), so pasting or
+# reading aloud never destroys what the user had copied.
+CF_UNICODETEXT = 13
+GMEM_MOVEABLE = 0x0002
+_GDI_FORMATS = {2, 3, 9, 14, 0x80, 0x82, 0x83, 0x8E}  # handles that aren't HGLOBAL memory
+
+user32.OpenClipboard.argtypes = (w.HWND,)
+user32.EnumClipboardFormats.argtypes = (w.UINT,)
+user32.EnumClipboardFormats.restype = w.UINT
+user32.GetClipboardData.argtypes = (w.UINT,)
+user32.GetClipboardData.restype = w.HANDLE
+user32.SetClipboardData.argtypes = (w.UINT, w.HANDLE)
+user32.SetClipboardData.restype = w.HANDLE
+user32.RegisterClipboardFormatW.argtypes = (w.LPCWSTR,)
+user32.RegisterClipboardFormatW.restype = w.UINT
+user32.GetClipboardSequenceNumber.restype = w.DWORD
+kernel32.GlobalAlloc.argtypes = (w.UINT, ctypes.c_size_t)
+kernel32.GlobalAlloc.restype = w.HGLOBAL
+kernel32.GlobalLock.argtypes = (w.HGLOBAL,)
+kernel32.GlobalLock.restype = ctypes.c_void_p
+kernel32.GlobalUnlock.argtypes = (w.HGLOBAL,)
+kernel32.GlobalSize.argtypes = (w.HGLOBAL,)
+kernel32.GlobalSize.restype = ctypes.c_size_t
+kernel32.GlobalFree.argtypes = (w.HGLOBAL,)
+
+
+class _Clipboard:
+    def __enter__(self):
+        import time
+        for _ in range(50):  # another app may hold it for a moment
+            if user32.OpenClipboard(None):
+                return self
+            time.sleep(0.01)
+        raise OSError("clipboard is busy")
+
+    def __exit__(self, *exc):
+        user32.CloseClipboard()
+
+
+def clipboard_snapshot() -> list[tuple[int, bytes]]:
+    out = []
+    with _Clipboard():
+        fmt = 0
+        while fmt := user32.EnumClipboardFormats(fmt):
+            if fmt in _GDI_FORMATS:
+                continue
+            h = user32.GetClipboardData(fmt)
+            if not h:
+                continue
+            p = kernel32.GlobalLock(h)
+            if not p:
+                continue
+            try:
+                out.append((fmt, ctypes.string_at(p, kernel32.GlobalSize(h))))
+            finally:
+                kernel32.GlobalUnlock(h)
+    return out
+
+
+_PRIVATE = ("ExcludeClipboardContentFromMonitorProcessing", "CanIncludeInClipboardHistory",
+            "CanUploadToCloudClipboard")
+
+
+def clipboard_restore(items: list[tuple[int, bytes]], private: bool = False) -> None:
+    """Replace the clipboard with `items`. private=True keeps it out of Win+V history and the
+    cloud clipboard (used for our temporary text, and when putting back what was there)."""
+    if private:
+        flags = {user32.RegisterClipboardFormatW(n) for n in _PRIVATE}
+        items = [(f, d) for f, d in items if f not in flags] + [(f, bytes(4)) for f in flags]
+    with _Clipboard():
+        user32.EmptyClipboard()
+        for fmt, data in items:
+            h = kernel32.GlobalAlloc(GMEM_MOVEABLE, max(1, len(data)))
+            p = kernel32.GlobalLock(h)
+            ctypes.memmove(p, data, len(data))
+            kernel32.GlobalUnlock(h)
+            if not user32.SetClipboardData(fmt, h):
+                kernel32.GlobalFree(h)
+
+
+def set_text(text: str, private: bool = True) -> None:
+    """Put text on the clipboard. private=True keeps it out of Win+V history and cloud clipboard."""
+    items = [(CF_UNICODETEXT, (text + "\0").encode("utf-16-le"))]
+    if private:
+        for name in ("ExcludeClipboardContentFromMonitorProcessing", "CanIncludeInClipboardHistory",
+                     "CanUploadToCloudClipboard"):
+            items.append((user32.RegisterClipboardFormatW(name), b"\0\0\0\0"))
+    clipboard_restore(items)
+
+
+def get_text() -> str | None:
+    with _Clipboard():
+        h = user32.GetClipboardData(CF_UNICODETEXT)
+        if not h:
+            return None
+        p = kernel32.GlobalLock(h)
+        try:
+            return ctypes.wstring_at(p) if p else None
+        finally:
+            kernel32.GlobalUnlock(h)
+
+
+def clipboard_sequence() -> int:
+    return user32.GetClipboardSequenceNumber()

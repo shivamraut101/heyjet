@@ -156,8 +156,7 @@ class Api:
         os.startfile(store.DATA_DIR)
 
     def copy(self, text):
-        import pyperclip
-        pyperclip.copy(text)
+        win32.set_text(text, private=False)  # the user asked to copy: let it reach Win+V history
         return True
 
 
