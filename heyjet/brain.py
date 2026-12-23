@@ -98,6 +98,10 @@ Transcript:
 {text}
 >>>"""
 
+COMPACT = ("This conversation is moving to a new session. Write the notes the new session will start from: "
+           "what the user asked, what you answered, and any facts from screenshots or files that still "
+           "matter. Plain text, under 250 words, not JSON.")
+
 FILLERS = ("um", "umm", "uh", "uhh", "er", "erm", "hmm", "like", "you know", "i mean",
            "basically", "actually", "no wait", "wait no", "scratch that", "sorry", "i meant")
 _FILLER_RE = re.compile(r"\b(" + "|".join(re.escape(f) for f in FILLERS) + r")\b", re.I)
@@ -179,14 +183,22 @@ def build_message(mode: str, text: str, app: str, image_jpeg: bytes | None = Non
     return {"type": "user", "message": {"role": "user", "content": content}}
 
 
+def _context_size(result: dict) -> int:
+    u = result.get("usage") or {}
+    return sum(int(u.get(k) or 0) for k in ("input_tokens", "cache_read_input_tokens", "cache_creation_input_tokens"))
+
+
 class Brain:
     SPARE_MAX_AGE = 30 * 60  # recycle an idle spare after 30 min
+    COMPACT_AT = 50_000      # tokens of conversation before it is summarised into a fresh session
 
     def __init__(self, model: str = "haiku"):
         self.model = model
         self._lock = threading.Lock()
         self._spare: tuple[subprocess.Popen, float] | None = None
         self.cwd = store.DATA_DIR / "claude-cwd"  # empty dir: no CLAUDE.md, no project settings
+        self._chat: subprocess.Popen | None = None  # the ask conversation's own session
+        self._chat_tokens, self._summary = 0, ""
 
     def _cmd(self) -> list[str]:
         exe = shutil.which("claude")
@@ -231,16 +243,66 @@ class Brain:
     def ask(self, mode: str, text: str, app: str, image: bytes | None = None, *,
             script: str = "roman", context=(), selection: str | None = None, vocabulary=(),
             document: tuple[str, str] | None = None, about_me: str = "", timeout: float = 30) -> str:
+        """Dictation: one fresh process per request, nothing remembered. Ask: one session for
+        the whole conversation, so Claude keeps earlier screenshots and files; `context` (the
+        app's own record of the turns) is only used if that session had to be restarted."""
+        if mode == "ask":
+            return self._chat_ask(text, app, image, context=context, selection=selection,
+                                  document=document, timeout=timeout)
         p = self._take()
         self.start()  # next request's spare starts warming now
+        try:
+            result = self._send(p, build_message(mode, text, app, image, script=script, context=context,
+                                                 selection=selection, vocabulary=vocabulary,
+                                                 document=document, about_me=about_me), timeout)
+        finally:
+            p.kill()  # one request per process, always
+        return clean_reply(result.get("result") or "")
+
+    def _chat_ask(self, text, app, image, *, context, selection, document, timeout) -> str:
+        if self._chat and self._chat_tokens >= self.COMPACT_AT:
+            self._compact(timeout)
+        if self._chat and self._chat.poll() is not None:
+            self._chat = None
+        if self._chat is None:
+            self._chat = self._take()
+            self.start()
+            if self._summary:
+                context = [("(summary of the conversation so far)", self._summary)]
+        else:
+            context = ()  # the session already holds every earlier turn
+        try:
+            result = self._send(self._chat, build_message("ask", text, app, image, context=context,
+                                                          selection=selection, document=document), timeout)
+        except BrainError:
+            self.end_chat()
+            raise
+        self._chat_tokens = _context_size(result)
+        return clean_reply(result.get("result") or "")
+
+    def _compact(self, timeout) -> None:
+        """Swap a long session for a fresh one that starts from Claude's own summary of it."""
+        msg = {"type": "user", "message": {"role": "user", "content": [{"type": "text", "text": COMPACT}]}}
+        try:
+            summary = clean_reply(self._send(self._chat, msg, timeout).get("result") or "")
+        except BrainError:
+            summary = ""
+        self._chat.kill()
+        self._chat, self._chat_tokens, self._summary = None, 0, summary
+
+    def end_chat(self) -> None:
+        """"New chat", or the conversation went idle: forget it."""
+        if self._chat:
+            self._chat.kill()
+        self._chat, self._chat_tokens, self._summary = None, 0, ""
+
+    @staticmethod
+    def _send(p: subprocess.Popen, message: dict, timeout: float) -> dict:
         result: dict = {}
 
         def read():
             try:
-                p.stdin.write(json.dumps(build_message(mode, text, app, image, script=script,
-                                                       context=context, selection=selection,
-                                                       vocabulary=vocabulary, document=document,
-                                                       about_me=about_me)) + "\n")
+                p.stdin.write(json.dumps(message) + "\n")
                 p.stdin.flush()
                 for line in p.stdout:
                     try:
@@ -256,14 +318,14 @@ class Brain:
         t = threading.Thread(target=read, daemon=True)
         t.start()
         t.join(timeout)
-        p.kill()  # one request per process, always
         if t.is_alive():
+            p.kill()
             raise BrainError("Claude took too long")
         if "error" in result or not result:
             raise BrainError(result.get("error") or "Claude exited without answering")
         if result.get("is_error"):
             raise BrainError(str(result.get("result") or "Claude returned an error")[:200])
-        return clean_reply(result.get("result") or "")
+        return result
 
     def warm(self) -> None:
         """One throwaway request so Anthropic's prompt cache exists before the first real one
@@ -276,6 +338,7 @@ class Brain:
         threading.Thread(target=go, daemon=True).start()
 
     def close(self) -> None:
+        self.end_chat()
         with self._lock:
             spare, self._spare = self._spare, None
         if spare:

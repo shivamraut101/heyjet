@@ -50,6 +50,9 @@ class FakeBrain:
             raise BrainError("boom")
         return self.reply
 
+    def end_chat(self):
+        self.ended = getattr(self, "ended", 0) + 1
+
 
 class FakeBorder:
     def __init__(self):

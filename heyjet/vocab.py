@@ -37,17 +37,11 @@ def apply(text: str, replacements: dict) -> str:
     """Swap every learned phrase (any case, whole words only) for its correct form."""
     for old in sorted(replacements, key=len, reverse=True):
         new = replacements[old]
-        core = r"\s+".join(map(re.escape, old.split()))
-        guard_before = guard_after = ""
-        at = new.lower().find(old.lower())
-        if at >= 0:  # "jet" -> "Jet brains": leave "Jet brains" alone, or it becomes "Jet brains brains"
-            before, after = new[:at], new[at + len(old):]
-            if before:
-                guard_before = f"(?<!{re.escape(before)})"
-            if after:
-                guard_after = f"(?!{re.escape(after)})"
-        pattern = guard_before + r"(?<!\w)" + core + r"(?!\w)" + guard_after
-        text = re.sub(pattern, lambda _m, new=new: new, text, flags=re.I)
+        words = lambda t: r"\s+".join(map(re.escape, t.split()))  # noqa: E731
+        # the corrected form is tried first and kept as is, so "jet" -> "Jet brains" never
+        # turns "Jet brains" into "Jet brains brains", wherever "jet" sits inside it
+        pattern = rf"(?<!\w)(?:(?P<done>(?-i:{words(new)}))|{words(old)})(?!\w)"
+        text = re.sub(pattern, lambda m, new=new: m.group(0) if m.group("done") else new, text, flags=re.I)
     return text
 
 

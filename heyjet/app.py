@@ -396,12 +396,14 @@ class App:
         m = NEW_CHAT_RE.match(question)
         if m:
             self._asks.clear()
+            self.brain.end_chat()
             question = question[m.end():].strip()
             if not question:
                 self.ui.state("notice", text="Started a new chat")
                 return
         if self._asks and now - self._asks[-1][2] >= ASK_MEMORY_SECONDS:
             self._asks.clear()
+            self.brain.end_chat()
         context = [(q, a) for q, a, _ in self._asks]
         try:
             answer = self.brain.ask("ask", question, app_name, image, context=context, selection=selection)
