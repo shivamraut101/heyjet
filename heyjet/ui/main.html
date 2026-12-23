@@ -308,6 +308,8 @@
     <div class="rows">
       <div class="row"><div><b>Hindi and Hinglish</b><span>How spoken Hindi is written when it's typed for you.</span></div>
         <div class="ctl"><div class="seg" data-setting="hindi_script"><button data-v="roman">Roman</button><button data-v="devanagari">देवनागरी</button></div></div></div>
+      <div class="row stack"><div><b>About me</b><span>When you ask “what should I write here?” with Dictate with screen, heyjet uses this to write as you: your role, skills, projects, links. Kept on this PC and sent to Claude only with that key. Leave it empty to send nothing.</span></div>
+        <textarea id="about-me" maxlength="4000" rows="5" placeholder="Full-stack developer, 1 year. Built heyjet, a voice assistant for Windows. Shopify, React, Python. github.com/you" aria-label="About me"></textarea></div>
     </div>
 
     <h2>Voice</h2>
@@ -689,6 +691,8 @@ window.addEventListener("pywebviewready", async () => {
   $("#test-hi").onclick = () => api.test_voice("नमस्ते, मैं हेजेट हूँ। बोलिए, मैं लिख दूँगा।");
   $("#open-folder").onclick = () => api.open_data_folder();
   $("#clear-history").onclick = async () => { if (confirm("Delete all history on this PC? This can't be undone.")) { await api.clear_history(); loadHistory(); } };
+  $("#about-me").value = S.about_me || "";
+  $("#about-me").oninput = (e) => { S.about_me = e.target.value; save(); };
   $("#vocab-add").onsubmit = (e) => { e.preventDefault(); const v = $("#vocab-input").value.trim(); if (v && !S.vocabulary.some((w) => w.toLowerCase() === v.toLowerCase())) { S.vocabulary.push(v); renderWords(); save(); } $("#vocab-input").value = ""; };
   $("#deny-add").onsubmit = (e) => { e.preventDefault(); const v = $("#deny-input").value.trim(); if (v && !S.deny_list.includes(v)) { S.deny_list.push(v); renderDeny(); save(); } $("#deny-input").value = ""; };
   loadHistory();

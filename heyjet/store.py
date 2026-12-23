@@ -30,6 +30,7 @@ DEFAULTS = {
     "vocabulary": ["heyjet"],    # words Whisper and Claude should spell exactly (its own name isn't a dictionary word)
     "replacements": {},          # learned fixes: "jet brains" -> "JetBrains"
     "start_with_windows": False,
+    "about_me": "",              # sent to Claude only with dictate-with-screen, to write things for you
 }
 
 SETTINGS = DATA_DIR / "settings.json"

@@ -120,3 +120,12 @@ def test_dictate_with_screen_writes_the_text_when_asked_to():
 def test_plain_dictation_still_keeps_the_users_words():
     prompt = build_message("dictate", "hi", "Chrome")["message"]["content"][-1]["text"]
     assert "do not add content" in prompt
+
+
+def test_about_me_goes_with_dictate_with_screen_only():
+    me = "Shivam, full-stack dev, built 3 Shopify stores"
+    screen = build_message("dictate", "what should I write here", "Chrome", b"x", about_me=me)
+    assert me in screen["message"]["content"][-1]["text"]
+    plain = build_message("dictate", "hi", "Chrome", about_me=me)
+    assert me not in plain["message"]["content"][-1]["text"]
+    assert "About the user" not in build_message("dictate", "hi", "Chrome", b"x")["message"]["content"][-1]["text"]

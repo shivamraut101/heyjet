@@ -344,6 +344,7 @@ class App:
             try:
                 text = self.brain.ask("dictate", raw, app_name, image, selection=selection,
                                       vocabulary=s.get("vocabulary") or [],
+                                      about_me=s.get("about_me", "") if mode == "dictate_screen" else "",
                                       script=s.get("hindi_script", "roman")) or raw
             except brain_mod.BrainError:
                 self.ui.state("notice", text="Claude unavailable — pasted raw text")
