@@ -46,11 +46,14 @@ def read_selection(timeout: float = 0.6) -> str:
     saved = _snapshot()
     win32.set_text("")
     before = win32.clipboard_sequence()
-    win32.chord(win32.VK_CONTROL, win32.VK_INSERT)
     got = ""
-    end = time.time() + timeout
-    while time.time() < end:
-        time.sleep(0.03)
+    # A held Shift auto-repeats ~30x a second; a repeat landing inside the injected Ctrl+Insert makes it
+    # Ctrl+Shift+Insert, which copies nothing. So try again if the clipboard didn't change.
+    for _ in range(3):
+        win32.chord(win32.VK_CONTROL, win32.VK_INSERT)
+        end = time.time() + timeout / 3
+        while time.time() < end and win32.clipboard_sequence() == before:
+            time.sleep(0.03)
         if win32.clipboard_sequence() != before:
             time.sleep(0.03)  # let the app finish writing every format
             got = win32.get_text() or ""

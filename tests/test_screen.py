@@ -133,3 +133,14 @@ def test_untitled_windows_of_denied_apps_are_masked_in_desktop_scope():
         assert "python" in rules
     finally:
         root.destroy()
+
+
+def test_a_flat_window_capture_counts_as_rendered_nothing():
+    # some apps (Tk, old Win32 painters) give PrintWindow only their background: Claude got a blank picture
+    blank = Image.new("RGB", (800, 500), "white")
+    blank.paste((240, 240, 240), (0, 0, 800, 30))  # the title bar is still drawn
+    assert screen.rendered_nothing(blank)
+    assert screen.rendered_nothing(Image.new("RGB", (800, 500), "black"))
+    page = blank.copy()
+    page.paste((14, 15, 19), (60, 80, 400, 100))  # one line of text is enough to keep it
+    assert not screen.rendered_nothing(page)

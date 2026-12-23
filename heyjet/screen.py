@@ -100,9 +100,17 @@ def capture_window(hwnd: int) -> Image.Image:
         # trim the invisible resize border DWM adds around the visible frame
         img = img.crop((vis[0] - full.left, vis[1] - full.top,
                         vis[2] - full.left, vis[3] - full.top))
-        if img.getextrema() != ((0, 0), (0, 0), (0, 0)):
+        if not rendered_nothing(img):
             return img
     return grab_rect_masked(hwnd, vis)
+
+
+def rendered_nothing(img: Image.Image) -> bool:
+    """True when PrintWindow gave only a flat colour below the title bar (some apps, e.g. Tk, paint
+    nothing else for it). Then the masked screen grab is used instead, so Claude never gets a blank."""
+    w, h = img.size
+    body = img.crop((0, min(h - 1, max(1, h // 12)), w, h))
+    return all(lo == hi for lo, hi in body.getextrema())
 
 
 def grab_rect_masked(hwnd: int, rect: tuple[int, int, int, int]) -> Image.Image:
