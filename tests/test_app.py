@@ -590,3 +590,45 @@ def test_the_pill_shows_your_words_while_you_talk():
     app.on_down("dictate")
     app._live.step(audio[: int(RATE_ * 2.0)], now=1.0)
     assert any(n == "partial" and d["text"] == "hello there" for n, d in p["ui"].events)
+
+
+def test_a_written_draft_waits_on_a_card_until_you_say_type_it():
+    app, p, pasted = make(transcriber=FakeTranscriber("what should I write here"),
+                          brain=FakeBrain("DRAFT:\nI'd love to build storefronts at Fishwife."))
+    press(app, "dictate_screen")
+    assert pasted == []
+    card = [d for n, d in p["ui"].events if n == "confirm"][-1]
+    assert card["text"] == "I'd love to build storefronts at Fishwife." and card["go"] == "Type it"
+    app.confirm(True)
+    assert pasted == ["I'd love to build storefronts at Fishwife."]
+
+
+def test_tapping_the_screen_key_again_types_the_draft():
+    app, p, pasted = make(transcriber=FakeTranscriber("write a reply"), brain=FakeBrain("DRAFT: Friday works."))
+    press(app, "dictate_screen")
+    press(app, "dictate_screen")
+    assert pasted == ["Friday works."] and p["recorder"].started == 1
+
+
+def test_a_cancelled_draft_types_nothing():
+    app, p, pasted = make(transcriber=FakeTranscriber("write a reply"), brain=FakeBrain("DRAFT: Friday works."))
+    press(app, "dictate_screen")
+    app.on_escape()
+    assert pasted == [] and not app.pending
+
+
+def test_heyjet_asks_when_it_needs_a_fact_and_uses_your_answer():
+    app, p, pasted = make(transcriber=FakeTranscriber("fill in my notice period"),
+                          brain=FakeBrain("QUESTION: What is your notice period?"))
+    press(app, "dictate_screen")
+    assert pasted == [] and p["voice"].said == ["What is your notice period?"]
+    p["transcriber"].text, p["brain"].reply = "two weeks", "DRAFT: Two weeks."
+    press(app, "dictate_screen")
+    sent = p["brain"].calls[-1][1]
+    assert "fill in my notice period" in sent and "What is your notice period?" in sent and "two weeks" in sent
+
+
+def test_plain_dictation_with_screen_still_types_at_once():
+    app, p, pasted = make(brain=FakeBrain("We're on at 6."))
+    press(app, "dictate_screen")
+    assert pasted == ["We're on at 6."] and not app.pending

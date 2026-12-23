@@ -41,7 +41,8 @@ DICTATE_SCREEN = """
 - A screenshot of the window they are typing into is attached; their cursor is in a field there. Use it to spell names, terms and identifiers exactly as shown.
 - Decide what the transcript is:
   a) Words to type (most dictation): clean them up as above, keeping their wording.
-  b) A request for you to write the text: "reply saying yes, Friday works", "write a polite no", "what should I write here?", "fill this in", "write something good for this". Then write the finished text for that field yourself, ready to send: read the screenshot to see what the field asks for (a question on a form, a message to reply to, a post) and answer it in the register of the page, in the first person as the user. Use facts from the screen and from what they said; never invent facts about them (employers, years, numbers, results): write around what you don't know. Never repeat their request back.{about}
+  b) A request for you to write the text: "reply saying yes, Friday works", "write a polite no", "what should I write here?", "fill this in", "write something good for this". Then write the finished text for that field yourself, ready to send: read the screenshot to see what the field asks for (a question on a form, a message to reply to, a post) and answer it in the register of the page, in the first person as the user. Use facts from the screen and from what they said; never invent facts about them (employers, years, numbers, results): write around what you don't know. Never repeat their request back.
+  Start a b reply with "DRAFT:" on its own line, then the text. Only if the text can't be written without one fact that only they know and that is the very thing asked for ("fill in my notice period"), reply "QUESTION: " and one short question instead. Never write placeholders like [X] or [your name]: ask instead.{about}
   Example: the field asks "What interests you about working for this company?" on a remote Shopify Developer job at Acme + "what should I write here, make it interesting" -> a short, specific paragraph about wanting to build Shopify storefronts at Acme, remote."""
 
 EDIT = """The user has selected text in {app} and spoke while it was selected. Your reply will replace the selection.
@@ -127,6 +128,14 @@ def clean_reply(s: str) -> str:
     if s.startswith("“") and s.endswith("”") and s.count("“") == 1:
         s = s[1:-1].strip()
     return s
+
+
+def split_draft(reply: str) -> tuple[str, str]:
+    """A dictate-with-screen reply -> ("draft" | "question" | "type", text)."""
+    m = re.match(r"\s*(DRAFT|QUESTION)\s*:\s*", reply)
+    if not m:
+        return "type", reply
+    return m.group(1).lower(), reply[m.end():].strip()
 
 
 def _about(me: str) -> str:

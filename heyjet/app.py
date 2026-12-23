@@ -32,6 +32,7 @@ class Shot:
 
 class App:
     SHOT_WAIT = 5.0  # s to wait for a screenshot still being taken when the key is released
+    FOLLOWUP_SECONDS = 60  # answering heyjet's question must come within this
     CONFIRM_SECONDS = 20  # a proposed action waits this long for the ask key to be tapped again
     SELECTION_LIMIT = 20_000  # characters of selected text that may be sent to Claude
 
@@ -51,7 +52,8 @@ class App:
         self._asks: deque = deque(maxlen=ASK_MEMORY_TURNS)
         self._timing: dict = {}
         self._req = 0  # request generation: a late screenshot thread checks it before acting
-        self.pending: dict | None = None  # an action Claude proposed, waiting for confirmation
+        self.pending: dict | None = None  # an action or draft Claude proposed, waiting for confirmation
+        self._followup: tuple | None = None  # (request, heyjet's question, when) for the next screen dictation
         self._live: Live | None = None    # transcribes finished sentences while the key is held
         self.run_action = actions.run
 
@@ -69,7 +71,8 @@ class App:
             return
         if self.pending:
             p, self.pending = self.pending, None
-            if mode == "ask" and time.monotonic() - p["at"] < self.CONFIRM_SECONDS:
+            confirm_key = "dictate_screen" if "draft" in p else "ask"
+            if mode == confirm_key and time.monotonic() - p["at"] < self.CONFIRM_SECONDS:
                 self._run(self._do_action, p)  # this tap confirms; its key-up is ignored
                 return  # any other key drops the proposal and does its own job
         if not self._busy.acquire(blocking=False):
@@ -339,16 +342,24 @@ class App:
         text = raw
         use_claude = (mode == "dictate_screen" or brain_mod.needs_claude(raw)
                       or (lang == "hi" and s.get("hindi_script") == "roman"))
+        asked = raw
+        if mode == "dictate_screen" and self._followup and time.monotonic() - self._followup[2] < self.FOLLOWUP_SECONDS:
+            asked = f"{self._followup[0]}\n(heyjet asked: {self._followup[1]})\nTheir answer: {raw}"
+        self._followup = None
         if use_claude:
             t = time.monotonic()
             try:
-                text = self.brain.ask("dictate", raw, app_name, image, selection=selection,
+                text = self.brain.ask("dictate", asked, app_name, image, selection=selection,
                                       vocabulary=s.get("vocabulary") or [],
                                       about_me=s.get("about_me", "") if mode == "dictate_screen" else "",
                                       script=s.get("hindi_script", "roman")) or raw
             except brain_mod.BrainError:
                 self.ui.state("notice", text="Claude unavailable — pasted raw text")
             self._timing["claude_ms"] = int((time.monotonic() - t) * 1000)
+        kind, body = brain_mod.split_draft(text) if mode == "dictate_screen" else ("type", text)
+        if kind != "type":
+            self._hold_draft(kind, body, asked, raw, app_name, image)
+            return
         status = self.paste(text)
         if status == "clipboard":
             self.ui.state("notice", text="This app blocks typing — press Ctrl+V to paste")
@@ -361,6 +372,24 @@ class App:
                                   "claude": use_claude, "screen": image is not None, "ms": ms,
                                   "edit": selection is not None,
                                   **self._timing})
+
+    def _hold_draft(self, kind, body, asked, raw, app_name, image) -> None:
+        """Text Claude wrote for you waits on a card; a question is spoken and your next
+        dictate-with-screen answers it."""
+        from .keyrules import friendly
+        now = time.monotonic()
+        if kind == "question":
+            self._followup = (asked, body, now)
+            self.ui.state("answer", question=raw, text=body, key=friendly(self.settings.get("keys", {}).get("dictate_screen", "")))
+            self.voice.speak(body, self.settings)
+        else:
+            self.pending = {"draft": body, "app": app_name, "at": now}
+            self.ui.state("confirm", question=raw, text=body, action="Type this for you?", go="Type it",
+                          key=friendly(self.settings.get("keys", {}).get("dictate_screen", "")))
+        if self.log and self.settings.get("history", True):
+            from . import store
+            store.append_history({"mode": "dictate_screen", "raw": raw, "text": body, "app": app_name,
+                                  "claude": True, "screen": image is not None, kind: True})
 
     def _ask(self, question, app_name, image, selection=None) -> None:
         now = time.monotonic()
@@ -411,6 +440,11 @@ class App:
         return friendly(self.settings.get("keys", {}).get("ask", ""))
 
     def _do_action(self, p: dict) -> None:
+        if "draft" in p:
+            if self.paste(p["draft"]) == "clipboard":
+                self.ui.state("notice", text="This app blocks typing — press Ctrl+V to paste")
+            self.ui.state("done", mode="dictate_screen", text=p["draft"], ms=0)
+            return
         if not self._busy.acquire(blocking=False):
             self.ui.state("notice", text="Still working on the last one…")
             return

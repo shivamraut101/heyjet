@@ -113,7 +113,7 @@
     <div class="hint" id="hint">Press Esc to stop speaking</div>
     <div class="ask" id="confirm">
       <div class="what" id="what"></div>
-      <div class="btns"><button class="go" id="go">Do it<kbd id="go-key"></kbd></button><button id="no">Cancel<kbd>Esc</kbd></button></div>
+      <div class="btns"><button class="go" id="go"><span id="go-label">Do it</span><kbd id="go-key"></kbd></button><button id="no">Cancel<kbd>Esc</kbd></button></div>
     </div>
   </div>
   <div class="pill" id="pill" role="status" aria-live="polite">
@@ -253,6 +253,7 @@
           if (name === "confirm") {
             document.getElementById("what").textContent = d.action;
             document.getElementById("go-key").textContent = d.key || "";
+            document.getElementById("go-label").textContent = d.go || "Do it";
             document.getElementById("go").onclick = () => { api("confirm", true); card.classList.remove("confirming"); };
             document.getElementById("no").onclick = () => { api("confirm", false); card.classList.remove("confirming"); };
           }
