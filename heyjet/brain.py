@@ -26,7 +26,7 @@ SYSTEM = (
 DICTATE = """Rewrite this dictated transcript as the text the user meant to type.
 - Remove filler words (um, uh, like, you know) and false starts.
 - Apply self-corrections ("at 5, no wait, 6" -> "at 6"; "scratch that" removes the previous phrase).
-- Fix punctuation, capitalisation and obvious transcription errors. Keep the user's wording, tone and language; do not add content.
+- Fix punctuation, capitalisation and obvious transcription errors. {keep}
 - Format lists or line breaks only if the user clearly dictated them.
 - Hindi or Hinglish speech: write it in {script} script.
 - The user is typing into: {app}. Match that context (email, chat, code editor, document).{vocab}{screen}
@@ -35,9 +35,14 @@ Transcript:
 {text}
 >>>"""
 
+KEEP = "Keep the user's wording, tone and language; do not add content."
+
 DICTATE_SCREEN = """
-- A screenshot of the window they are typing into is attached. Use it to spell names, terms and identifiers exactly as shown.
-- If the transcript is an instruction to write something (e.g. "reply saying yes, Friday works", "write a polite no"), write that text itself, in the register of what is on screen, ready to send."""
+- A screenshot of the window they are typing into is attached; their cursor is in a field there. Use it to spell names, terms and identifiers exactly as shown.
+- Decide what the transcript is:
+  a) Words to type (most dictation): clean them up as above, keeping their wording.
+  b) A request for you to write the text: "reply saying yes, Friday works", "write a polite no", "what should I write here?", "fill this in", "write something good for this". Then write the finished text for that field yourself, ready to send: read the screenshot to see what the field asks for (a question on a form, a message to reply to, a post) and answer it in the register of the page, in the first person as the user. Use facts from the screen and from what they said; never invent facts about them (employers, years, numbers, results): write around what you don't know. Never repeat their request back.
+  Example: the field asks "What interests you about working for this company?" on a remote Shopify Developer job at Acme + "what should I write here, make it interesting" -> a short, specific paragraph about wanting to build Shopify storefronts at Acme, remote."""
 
 EDIT = """The user has selected text in {app} and spoke while it was selected. Your reply will replace the selection.
 - If the transcript is an instruction about the selected text (e.g. "make this shorter", "translate to Hindi", "fix the grammar", "turn this into bullet points"), apply it and reply with the full replacement text. Make only the change asked for: keep the meaning, length and format otherwise, and never add greetings, sign-offs or new content.
@@ -148,6 +153,7 @@ def build_message(mode: str, text: str, app: str, image_jpeg: bytes | None = Non
                              screen=("\n- A screenshot of the window is attached for context." if image_jpeg else ""))
     else:
         prompt = DICTATE.format(script=script_name, app=app or "unknown", vocab=vocab,
+                                 keep="Keep the user's language." if image_jpeg else KEEP,
                                 screen=DICTATE_SCREEN if image_jpeg else "", text=text)
     content = []
     if image_jpeg:

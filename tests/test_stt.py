@@ -1,6 +1,6 @@
 import numpy as np
 
-from heyjet.stt import Transcriber, is_speech
+from heyjet.stt import Transcriber, drop_loops, is_speech
 
 
 def test_silence_is_not_speech():
@@ -105,3 +105,10 @@ def test_the_word_hint_is_a_proper_sentence():
     hint = word_hint(["heyjet", "Pixory"])
     assert hint[0].isupper() and hint.rstrip().endswith(".") and "heyjet" in hint and "Pixory" in hint
     assert word_hint([]) is None
+
+
+def test_a_sentence_whisper_repeats_over_and_over_is_dropped():
+    # 0.85 s of near-silence came back as this, four times, and got pasted
+    loop = "I'm going to be a little bit more. " * 4
+    assert drop_loops(loop.strip()) == ""
+    assert drop_loops("Yes. Yes. Let's do it.") == "Yes. Yes. Let's do it."

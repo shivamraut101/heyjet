@@ -107,3 +107,16 @@ def test_notes_prompt_carries_the_transcript():
     from heyjet.brain import build_message
     prompt = build_message("notes", "[00:01] Me: ship Friday", "meeting")["message"]["content"][-1]["text"]
     assert "[00:01] Me: ship Friday" in prompt and "Action items" in prompt
+
+
+def test_dictate_with_screen_writes_the_text_when_asked_to():
+    # "what should be written here? write something interesting" was pasted word for word
+    msg = build_message("dictate", "what should I write here", "Chrome", b"x")
+    prompt = msg["message"]["content"][-1]["text"]
+    assert "what should I write here" in prompt.split("Transcript:")[0]
+    assert "do not add content" not in prompt
+
+
+def test_plain_dictation_still_keeps_the_users_words():
+    prompt = build_message("dictate", "hi", "Chrome")["message"]["content"][-1]["text"]
+    assert "do not add content" in prompt

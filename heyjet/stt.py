@@ -1,5 +1,6 @@
 """Speech-to-text with faster-whisper, running locally on the CPU."""
 import os
+import re
 import threading
 import time
 
@@ -32,6 +33,13 @@ def word_hint(vocabulary) -> str | None:
     imitate it and drop capitals and punctuation from everything it writes."""
     words = [w for w in vocabulary if w]
     return f"Hello, I'm dictating. Names that come up: {', '.join(words)}." if words else None
+
+
+def drop_loops(text: str) -> str:
+    """Whisper on near-silence sometimes repeats one invented sentence ("I'm going to be a
+    little bit more." x4). Three or more copies of a single sentence is that, not speech."""
+    parts = [x.strip().lower() for x in re.split(r"(?<=[.!?])\s+", text) if x.strip()]
+    return "" if len(parts) >= 3 and len(set(parts)) == 1 else text
 
 
 def is_speech(audio: np.ndarray) -> bool:
@@ -75,6 +83,7 @@ class Transcriber:
             vad_filter=True, condition_on_previous_text=False,
             initial_prompt=word_hint(vocabulary))
         text = " ".join(s.text.strip() for s in segments).strip()
+        text = drop_loops(text)
         if text.lower() in HALLUCINATIONS:
             return "", info.language
         return text, info.language
