@@ -76,3 +76,14 @@ def test_a_long_conversation_is_compacted_into_a_summary():
     first = b.procs[0]
     assert first.killed and "new session" in text(first.sent[1])
     assert "SUMMARY: they asked about the chart" in text(b.procs[1].sent[0])
+
+
+def test_every_session_has_a_spending_cap_and_drafts_can_use_another_model():
+    b = Brain()
+    assert "--max-budget-usd" in b._cmd()
+    assert b._cmd("sonnet")[b._cmd("sonnet").index("--model") + 1] == "sonnet"
+    b2 = brain()
+    models = []
+    b2._spawn = lambda model=None: models.append(model) or FakeProc([], {"input_tokens": 1})
+    b2.ask("dictate", "hi", "Chrome", model="sonnet")
+    assert models == ["sonnet"]

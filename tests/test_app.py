@@ -635,3 +635,14 @@ def test_plain_dictation_with_screen_still_types_at_once():
     app, p, pasted = make(brain=FakeBrain("We're on at 6."))
     press(app, "dictate_screen")
     assert pasted == ["We're on at 6."] and not app.pending
+
+
+def test_drafts_are_rewritten_by_the_stronger_model():
+    class Two(FakeBrain):
+        def ask(self, mode, text, app, image=None, **kw):
+            super().ask(mode, text, app, image, **kw)
+            return "DRAFT: Sonnet's version." if kw.get("model") == "sonnet" else "DRAFT: Haiku's version."
+    app, p, pasted = make(transcriber=FakeTranscriber("what should I write here"), brain=Two())
+    press(app, "dictate_screen")
+    assert [c[4].get("model") for c in p["brain"].calls] == [None, "sonnet"]
+    assert [d for n, d in p["ui"].events if n == "confirm"][-1]["text"] == "Sonnet's version."

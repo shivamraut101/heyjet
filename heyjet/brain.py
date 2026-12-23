@@ -190,6 +190,7 @@ def _context_size(result: dict) -> int:
 
 class Brain:
     SPARE_MAX_AGE = 30 * 60  # recycle an idle spare after 30 min
+    BUDGET_USD = 1.0         # a session stops (and a new one starts) if it ever costs more than this
     COMPACT_AT = 50_000      # tokens of conversation before it is summarised into a fresh session
 
     def __init__(self, model: str = "haiku"):
@@ -200,18 +201,19 @@ class Brain:
         self._chat: subprocess.Popen | None = None  # the ask conversation's own session
         self._chat_tokens, self._summary = 0, ""
 
-    def _cmd(self) -> list[str]:
+    def _cmd(self, model: str | None = None) -> list[str]:
         exe = shutil.which("claude")
         if not exe:
             raise BrainError("`claude` CLI not found on PATH")
         return [exe, "-p", "--input-format", "stream-json", "--output-format", "stream-json",
-                "--verbose", "--model", self.model, "--tools", "", "--strict-mcp-config",
+                "--verbose", "--model", model or self.model, "--tools", "", "--strict-mcp-config",
+                "--max-budget-usd", str(self.BUDGET_USD),
                 "--setting-sources", "", "--system-prompt", SYSTEM]
 
-    def _spawn(self) -> subprocess.Popen:
+    def _spawn(self, model: str | None = None) -> subprocess.Popen:
         self.cwd.mkdir(parents=True, exist_ok=True)
         return subprocess.Popen(
-            self._cmd(), cwd=self.cwd, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+            self._cmd(model), cwd=self.cwd, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
             stderr=subprocess.DEVNULL, text=True, encoding="utf-8",
             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
 
@@ -242,15 +244,23 @@ class Brain:
 
     def ask(self, mode: str, text: str, app: str, image: bytes | None = None, *,
             script: str = "roman", context=(), selection: str | None = None, vocabulary=(),
-            document: tuple[str, str] | None = None, about_me: str = "", timeout: float = 30) -> str:
+            document: tuple[str, str] | None = None, about_me: str = "", model: str | None = None,
+            timeout: float = 30) -> str:
         """Dictation: one fresh process per request, nothing remembered. Ask: one session for
         the whole conversation, so Claude keeps earlier screenshots and files; `context` (the
         app's own record of the turns) is only used if that session had to be restarted."""
         if mode == "ask":
             return self._chat_ask(text, app, image, context=context, selection=selection,
                                   document=document, timeout=timeout)
-        p = self._take()
-        self.start()  # next request's spare starts warming now
+        if model and model != self.model:
+            # ponytail: a cold start (~2.7 s) for the rarer model; keep a second spare if drafts feel slow
+            try:
+                p = self._spawn(model)
+            except OSError as e:
+                raise BrainError(f"couldn't start claude: {e}") from e
+        else:
+            p = self._take()
+            self.start()  # next request's spare starts warming now
         try:
             result = self._send(p, build_message(mode, text, app, image, script=script, context=context,
                                                  selection=selection, vocabulary=vocabulary,

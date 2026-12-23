@@ -14,6 +14,7 @@ from .stt import Live
 
 ASK_MEMORY_SECONDS = 600   # a conversation ends after 10 minutes without a question
 ASK_MEMORY_TURNS = 8
+DRAFT_MODEL = "sonnet"     # writes the text when you ask "what should I write here?"
 CARD_EARLIER_TURNS = 3
 NEW_CHAT_RE = re.compile(r"^\s*new\s+(chat|topic|conversation)\b[\s,.!?:;-]*", re.I)
 HOLD_MODES = ("dictate", "dictate_screen", "ask")
@@ -357,6 +358,15 @@ class App:
                 self.ui.state("notice", text="Claude unavailable — pasted raw text")
             self._timing["claude_ms"] = int((time.monotonic() - t) * 1000)
         kind, body = brain_mod.split_draft(text) if mode == "dictate_screen" else ("type", text)
+        if kind == "draft":  # quality matters more than speed here: let the stronger model write it
+            try:
+                better = brain_mod.split_draft(self.brain.ask(
+                    "dictate", asked, app_name, image, vocabulary=s.get("vocabulary") or [],
+                    about_me=s.get("about_me", ""), script=s.get("hindi_script", "roman"), model=DRAFT_MODEL))
+                if better[0] == "draft" and better[1]:
+                    body = better[1]
+            except brain_mod.BrainError:
+                pass  # Haiku's draft is still good to offer
         if kind != "type":
             self._hold_draft(kind, body, asked, raw, app_name, image)
             return
