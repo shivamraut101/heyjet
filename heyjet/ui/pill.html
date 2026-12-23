@@ -213,8 +213,9 @@
         }
         return;
       }
+      if (name === "level") { energy = Math.max(energy, Math.min(1, d.value)); return; }  // not a state change
       const fresh = current === "idle";
-      if (name !== "level" && name !== "listening" && !(name === "notice" && raf)) stopFollowing();
+      if (name !== "listening" && !(name === "notice" && raf)) stopFollowing();
       current = name;
       switch (name) {
         case "listening": {
@@ -228,8 +229,6 @@
           label.setAttribute("aria-label", seeing ? `Listening, seeing ${label.textContent}` : "Listening");
           show(fresh); startFollowing(); break;
         }
-        case "level":
-          energy = Math.max(energy, Math.min(1, d.value)); break;
         case "thinking":
           clearInterval(clock);
           setClass("thinking", pill.classList.contains("seeing") ? ["seeing"] : []);
