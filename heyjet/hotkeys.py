@@ -8,6 +8,7 @@ import ctypes
 import queue
 import threading
 import time
+import traceback
 from ctypes import wintypes as w
 
 from . import win32
@@ -241,8 +242,8 @@ class Hotkeys:
                     self.on_cancel(mode)
                 elif kind == "call":
                     mode()
-            except Exception:
-                pass
+            except Exception:  # keep the keys working, but never fail silently: this goes to heyjet.log
+                traceback.print_exc()
 
     def _hook_loop(self) -> None:
         self._tid = win32.kernel32.GetCurrentThreadId()

@@ -236,7 +236,7 @@ class Ui:
 
     def _hwnd(self) -> int:
         if not self._pill_hwnd:
-            self._pill_hwnd = u.FindWindowW(None, PILL_TITLE) or 0
+            self._pill_hwnd = win32.own_window(PILL_TITLE)
             if self._pill_hwnd:
                 ex = u.GetWindowLongW(self._pill_hwnd, GWL_EXSTYLE)
                 # no taskbar button: WinForms also sets APPWINDOW, which would force one anyway
@@ -315,7 +315,7 @@ class Ui:
 
     def open_main(self) -> None:
         fg = win32.foreground_hwnd()
-        if fg and fg not in (self._hwnd(), u.FindWindowW(None, "heyjet")):
+        if fg and fg not in (self._hwnd(), win32.own_window("heyjet")):
             self._prev_foreground = fg  # where focus returns when the window is closed
         self._main_shown = True
         self.main.show()
@@ -324,7 +324,7 @@ class Ui:
 
     def _style_main(self) -> None:
         """Light caption tinted like the rail, and our icon instead of Python's."""
-        hwnd = u.FindWindowW(None, "heyjet")
+        hwnd = win32.own_window("heyjet")
         if not hwnd:
             return
         for attr, value in ((20, 0), (35, 0x00F8F6F5), (36, 0x00130F0E)):  # dark mode off, caption, ink text

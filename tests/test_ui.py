@@ -110,3 +110,12 @@ def test_live_words_show_while_the_mic_level_keeps_arriving(tmp_path):
     import re
     shown = re.search(r'id="label"[^>]*>([^<]*)<', dom)
     assert shown and shown.group(1) == "Let's meet at six"
+
+
+def test_the_pill_is_only_ever_found_in_heyjets_own_process():
+    # a ghost window explorer.exe kept from a hung heyjet, titled "heyjet-pill", was being moved
+    # instead of the real pill: blank pill on screen, real one never shown
+    import ctypes
+    from heyjet import win32
+    assert ctypes.windll.user32.FindWindowW(None, "Program Manager")  # explorer's, always there
+    assert win32.own_window("Program Manager") == 0

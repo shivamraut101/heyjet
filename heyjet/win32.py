@@ -272,3 +272,24 @@ def get_text() -> str | None:
 
 def clipboard_sequence() -> int:
     return user32.GetClipboardSequenceNumber()
+
+
+def own_window(title: str) -> int:
+    """The top-level window with this title that belongs to *this* process, or 0. FindWindow
+    alone can return another process's window with the same title (explorer keeps a ghost of a
+    window whose app stopped responding), and heyjet would then move that one."""
+    import os
+    found = []
+    pid, buf = os.getpid(), ctypes.create_unicode_buffer(len(title) + 2)
+
+    @ctypes.WINFUNCTYPE(w.BOOL, w.HWND, w.LPARAM)
+    def each(hwnd, _):
+        owner = w.DWORD()
+        user32.GetWindowThreadProcessId(hwnd, ctypes.byref(owner))
+        if owner.value == pid and user32.GetWindowTextW(hwnd, buf, len(buf)) and buf.value == title:
+            found.append(hwnd)
+            return False
+        return True
+
+    user32.EnumWindows(each, 0)
+    return found[0] if found else 0
